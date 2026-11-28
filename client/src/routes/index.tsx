@@ -15,6 +15,7 @@ import RouteErrorBoundary from './RouteErrorBoundary';
 import ChannelLinkRoute from './ChannelLinkRoute';
 import StartupLayout from './Layouts/Startup';
 import { codeSetupRoute } from './CodeSetup';
+import CapabilityHub from './CapabilityHub';
 import LoginLayout from './Layouts/Login';
 import dashboardRoutes from './Dashboard';
 import WithRum from '~/lib/rum/WithRum';
@@ -161,6 +162,10 @@ export const router = createBrowserRouter(
                 {
                   index: true,
                   element: <Navigate to="/c/new" replace={true} />,
+                },
+                {
+                  path: 'capability-hub',
+                  element: <CapabilityHub />,
                 },
                 {
                   path: 'c/:conversationId?',

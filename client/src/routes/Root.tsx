@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, startTransition } from 'react';
 import { useRecoilValue } from 'recoil';
-import { Outlet } from 'react-router-dom';
 import { useMediaQuery } from '@librechat/client';
+import { Outlet, useMatch } from 'react-router-dom';
 import {
   useFileMap,
   useAgentsMap,
@@ -48,6 +48,7 @@ import useSidebarToggle from '~/hooks/Nav/useSidebarToggle';
 import useSidebarState from '~/hooks/Nav/useSidebarState';
 import { TermsAndConditionsModal } from '~/components/ui';
 import useDrawerSwipe from '~/hooks/Nav/useDrawerSwipe';
+import PrimaryNav from '~/components/Nav/PrimaryNav';
 import ChatSettingsProvider from './ChatSettings';
 import { useHealthCheck } from '~/data-provider';
 import Settings from '~/components/Nav/Settings';
@@ -82,6 +83,7 @@ function KeyboardShortcutsProvider() {
 }
 
 function RootLayout() {
+  const hasSidebar = !useMatch('/capability-hub');
   const [showTerms, setShowTerms] = useState(false);
   const [bannerHeight, setBannerHeight] = useState(0);
   /** Shared with the drawer so the two agree on the breakpoint-transition frame. */
@@ -90,6 +92,7 @@ function RootLayout() {
     expanded: sidebarExpanded,
     setExpanded: setSidebarExpanded,
   } = useSidebarState();
+  const hasDrawer = hasSidebar && isSmallScreen;
   /** The one path drawer mutations take: it kicks the slide imperatively and
    *  defers the Recoil flip, so a large conversation cannot stall first motion. */
   const { setSidebarOpen } = useSidebarToggle();
@@ -106,7 +109,7 @@ function RootLayout() {
    *  close the drawer too. */
   const { isSliding, onScrimClick } = useDrawerDismiss({
     expanded: sidebarExpanded,
-    isSmallScreen,
+    isSmallScreen: hasDrawer,
     prefersReducedMotion,
     paneRef,
     setOpen: setSidebarOpen,
@@ -131,7 +134,7 @@ function RootLayout() {
     /** Auth gates the whole tree below (`return null`), so the swipe surfaces
      * only exist once authenticated — enabling earlier would attach to
      * nothing and never re-run when they mount. */
-    enabled: isSmallScreen && isAuthenticated,
+    enabled: hasDrawer && isAuthenticated,
     open: sidebarExpanded,
     onOpenChange: handleDrawerOpenChange,
   });
@@ -162,9 +165,9 @@ function RootLayout() {
    *  against the scaled root font size, which a media query cannot read. */
   useEffect(() => {
     const root = document.documentElement;
-    root.toggleAttribute('data-drawer-nav', isSmallScreen);
+    root.toggleAttribute('data-drawer-nav', hasDrawer);
     return () => root.removeAttribute('data-drawer-nav');
-  }, [isSmallScreen]);
+  }, [hasDrawer]);
 
   const handleAcceptTerms = () => {
     setShowTerms(false);
@@ -187,9 +190,13 @@ function RootLayout() {
             <AgentsMapContext.Provider value={agentsMap}>
               <PromptGroupsProvider>
                 <Banner onHeightChange={setBannerHeight} />
-                <div className="flex" style={{ height: `calc(100dvh - ${bannerHeight}px)` }}>
+                <div
+                  className="flex flex-col"
+                  style={{ height: `calc(100dvh - ${bannerHeight}px)` }}
+                >
+                  <PrimaryNav inert={hasDrawer && (sidebarExpanded || isSliding)} />
                   <div
-                    className="relative z-0 flex h-full w-full overflow-hidden"
+                    className="relative z-0 flex min-h-0 w-full flex-1 overflow-hidden"
                     /** Drawer width also defines the uncovered dismiss strip. */
                     style={
                       {
@@ -202,10 +209,12 @@ function RootLayout() {
                     {/* The drawer stops being painted once it is closed and
                         settled, so it needs the same travel window the scrim and
                         the pane's `inert` read. */}
-                    <UnifiedSidebar
-                      isSliding={isSliding}
-                      switchToHistory={newChatSwitchToHistory}
-                    />
+                    {hasSidebar && (
+                      <UnifiedSidebar
+                        isSliding={isSliding}
+                        switchToHistory={newChatSwitchToHistory}
+                      />
+                    )}
                     <div
                       ref={paneRef}
                       data-testid="app-pane"
@@ -218,7 +227,7 @@ function RootLayout() {
                        *  the closing transition outlives it at the other end, so
                        *  `isSliding` covers the travel `sidebarExpanded` brackets
                        *  too late and drops too early. */
-                      inert={isSmallScreen && (sidebarExpanded || isSliding) ? '' : undefined}
+                      inert={hasDrawer && (sidebarExpanded || isSliding) ? '' : undefined}
                     >
                       <MCPAppsPolicyProvider
                         startupConfig={config}
@@ -235,7 +244,7 @@ function RootLayout() {
                       the deferred flip has not committed yet. Once expanded
                       lands, a full-width drawer covers it, so keeping it
                       mounted would only expose a duplicate dismiss control. */}
-                    {isSmallScreen && (drawerStrip || (isSliding && !sidebarExpanded)) && (
+                    {hasDrawer && (drawerStrip || (isSliding && !sidebarExpanded)) && (
                       <MobileDrawerScrim
                         expanded={sidebarExpanded}
                         isSliding={isSliding}

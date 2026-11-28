@@ -1,3 +1,37 @@
+# 项目开发指导
+
+## 项目目标
+
+本项目基于 LibreChat 进行渐进式改造，最终形成一个以 AI 能力的制造、发现、发布和使用为核心的平台。
+
+项目主要包含三个目标：
+
+1. 将 LibreChat Agent Builder 中的 Tool Library 扩展为独立的 Capability Hub 页面，并支持用户在 Chat 中直接选择和使用能力。
+2. 将能力资源的用户间共享方式改为平台发布方式。用户制造能力、提交发布，管理员审核通过后在平台中展示。
+3. 增加 A2A Agent 能力类型，使外部 Agent 能够与原有 Native、Tools、MCP、Actions 等能力共同管理和使用。
+
+## 开发原则
+
+- 以 LibreChat 现有实现为基础，优先复用原有组件、接口、数据模型和运行机制。
+- 每次只完成用户当前明确提出的修改，不提前实现后续功能。
+- 能够通过复用、组合或隐藏实现的需求，不重新开发。
+- 修改前先理解相关现有代码及其依赖关系。
+- 不进行与当前需求无关的重构。
+- 不擅自扩大需求范围，不引入缺少实际需求的抽象层。
+- 优先保留原有功能，而不是直接删除暂时不需要的底层实现。
+- 涉及核心架构、数据模型、资源权限等重要变更时，先说明方案和影响，由用户确认。
+- 测试应与本次修改范围相匹配，避免无意义的重复测试。
+- 每次修改完成后，说明修改内容、涉及文件及手动验证方式。
+- 除非用户明确要求，否则不自行提交代码。
+
+## 当前技术方向
+
+优先复用 LibreChat 原有的 Ephemeral Agent 和 Agent Runtime 实现统一的 Chat 能力使用体验。
+
+具体实现方式应根据实际代码和开发过程中的发现逐步确定，不提前锁定未经验证的技术方案。
+
+
+
 # LibreChat contributor and agent guidance
 
 `AGENTS.md` is the repository's contributor guidance. Backend code lives in `packages/api`
@@ -118,7 +152,7 @@ unsuccessful outcome as an exception:
   successful lookup with no record), never to hide a query failure.
 - For an expected failure the caller can handle without aborting the operation, prefer a typed
   discriminated result such as `{ ok: true; value: T } | { ok: false; error: { code: string;
-message?: string } }`. Keep an existing domain-specific result shape when changing it would
+  message?: string } }`. Keep an existing domain-specific result shape when changing it would
   break callers; do not introduce interchangeable `ok`, `valid`, and bare `{ message }` contracts
   in the same service. Codes should be stable, machine-readable identifiers when the caller
   needs to distinguish failures. Internal validation helpers may use the existing local pattern.
