@@ -1,11 +1,14 @@
 import { useEffect } from 'react';
 import { EModelEndpoint } from 'librechat-data-provider';
+import type { AgentItemKind } from '~/components/SidePanel/Agents/Tools/items/types';
 import ItemDialog from '~/components/SidePanel/Agents/Tools/ItemDialog/ItemDialog';
 import { useToolCatalog } from '~/components/SidePanel/Agents/Tools/hooks';
 import { activateCatalog, useGetAgentsConfig, useLocalize } from '~/hooks';
 import Marketplace from '~/components/SidePanel/Agents/Tools/Marketplace';
 import { useMcpCatalog } from '~/hooks/MCP/useMcpCatalog';
 import { useAvailableToolsQuery } from '~/data-provider';
+
+const HUB_KINDS: readonly AgentItemKind[] = ['mcp', 'action'];
 
 export default function CapabilityHub() {
   const localize = useLocalize();
@@ -36,6 +39,7 @@ export default function CapabilityHub() {
       <h1 className="sr-only">{localize('com_ui_capability_hub')}</h1>
       <Marketplace
         catalog={catalog}
+        kinds={HUB_KINDS}
         loading={
           config.isLoading || tools.isInitialLoading || mcp.serversLoading || mcp.mcpToolsLoading
         }

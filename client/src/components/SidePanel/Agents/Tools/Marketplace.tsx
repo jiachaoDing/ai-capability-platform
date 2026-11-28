@@ -15,6 +15,7 @@ type Kind = AgentItemKind | 'all';
 
 interface Props {
   catalog: AgentItem[];
+  kinds?: readonly AgentItemKind[];
   selectedIds?: Set<string>;
   onSelect?: (item: AgentItem, openDetail: (item: AgentItem) => void) => void;
   createAction?: () => AgentItem | undefined;
@@ -30,6 +31,7 @@ interface Props {
 
 export default function Marketplace({
   catalog,
+  kinds,
   selectedIds,
   onSelect,
   createAction,
@@ -75,21 +77,25 @@ export default function Marketplace({
     }
   };
 
+  const items = useMemo(
+    () => (kinds ? catalog.filter((item) => kinds.includes(item.kind)) : catalog),
+    [catalog, kinds],
+  );
   const counts = useMemo(
     () => ({
-      builtin: catalog.filter((i) => i.kind === 'builtin').length,
-      tool: catalog.filter((i) => i.kind === 'tool').length,
-      mcp: catalog.filter((i) => i.kind === 'mcp').length,
+      builtin: items.filter((i) => i.kind === 'builtin').length,
+      tool: items.filter((i) => i.kind === 'tool').length,
+      mcp: items.filter((i) => i.kind === 'mcp').length,
       skill: 0,
-      action: catalog.filter((i) => i.kind === 'action').length,
+      action: items.filter((i) => i.kind === 'action').length,
     }),
-    [catalog],
+    [items],
   );
 
   const filtered = useMemo(
     () =>
-      applyFilter(catalog, { search, kind, category: 'all', view }, { favoritedIds: favoriteKeys }),
-    [catalog, search, kind, view, favoriteKeys],
+      applyFilter(items, { search, kind, category: 'all', view }, { favoritedIds: favoriteKeys }),
+    [items, search, kind, view, favoriteKeys],
   );
 
   return (
@@ -107,7 +113,8 @@ export default function Marketplace({
             onSelectView={setView}
             onSelectKind={setKind}
             counts={counts}
-            totalCount={catalog.length}
+            kinds={kinds}
+            totalCount={items.length}
             onCreateNew={handleCreateNew}
             canCreateAction={createAction != null}
           />
@@ -138,7 +145,8 @@ export default function Marketplace({
               onSelectView={setView}
               onSelectKind={setKind}
               counts={counts}
-              totalCount={catalog.length}
+              kinds={kinds}
+              totalCount={items.length}
               onCreateNew={handleCreateNew}
               canCreateAction={createAction != null}
             />

@@ -17,6 +17,7 @@ interface MarketplaceSidebarProps {
   onSelectView: (view: View) => void;
   onSelectKind: (kind: Kind) => void;
   counts: Record<AgentItemKind, number>;
+  kinds?: readonly AgentItemKind[];
   totalCount: number;
   canCreateAction?: boolean;
   onCreateNew?: (kind: 'mcp' | 'action') => void;
@@ -38,6 +39,7 @@ function useMarketplaceNav({
   onSelectView,
   onSelectKind,
   counts,
+  kinds,
   totalCount,
 }: MarketplaceSidebarProps) {
   const localize = useLocalize();
@@ -50,7 +52,7 @@ function useMarketplaceNav({
     onSelectKind('all');
   };
 
-  const kindEntries: SidebarEntry[] = [
+  const kindEntries: Array<SidebarEntry & { id: Kind }> = [
     {
       id: 'all',
       icon: <LayoutGrid className="size-4" />,
@@ -110,7 +112,12 @@ function useMarketplaceNav({
     },
   ];
 
-  return { kindEntries, viewEntries };
+  return {
+    kindEntries: kinds
+      ? kindEntries.filter(({ id }) => id === 'all' || kinds.includes(id))
+      : kindEntries,
+    viewEntries,
+  };
 }
 
 function useCreateItems({ onCreateNew, canCreateAction }: MarketplaceSidebarProps) {
