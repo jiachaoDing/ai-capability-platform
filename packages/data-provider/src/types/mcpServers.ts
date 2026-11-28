@@ -87,3 +87,6 @@ export interface MCPOAuthStatusResponse {
   failed: boolean;
   error?: string;
 }
+export interface MCPPublicationResponse {
+  pending: { id: string; submittedAt: string } | null;
+}

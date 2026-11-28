@@ -27,6 +27,7 @@ import { GenericGrantAccessDialog } from '~/components/Sharing';
 import { useMCPServerForm } from './hooks/useMCPServerForm';
 import { useLocalize, useCopyToClipboard } from '~/hooks';
 import MCPServerForm from './MCPServerForm';
+import Publication from './Publication';
 
 interface MCPServerDialogProps {
   open: boolean;
@@ -230,6 +231,9 @@ export default function MCPServerDialog({
                     resourceType={ResourceType.MCPSERVER}
                     buttonClassName="h-theme-button"
                   />
+                )}
+                {open && server?.dbId && user?.id && (
+                  <Publication key={server.dbId} source={server.dbId} user={user.id} />
                 )}
               </div>
             ) : null

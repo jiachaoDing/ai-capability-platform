@@ -38,6 +38,7 @@ import ApprovalOption from '../../../ApprovalOption';
 import { useAgentPanelContext } from '~/Providers';
 import { getIconForItem } from '../../items/icons';
 import OptionToggle from '../../../OptionToggle';
+import McpManagement from './McpManagement';
 import { Collapse } from '~/components/ui';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -84,13 +85,16 @@ export function McpDetails({
   mcpServersMap,
   mcpToolsLoading,
   agent = false,
+  capabilityHub = false,
 }: McpCatalog & {
   item: McpItem;
   agent?: boolean;
+  capabilityHub?: boolean;
 }) {
   const localize = useLocalize();
   const [autoSelectPending, setAutoSelectPending] = useState(false);
   const {
+    availableMCPServers,
     getServerStatusIconProps,
     getConfigDialogProps,
     initializeServer,
@@ -188,58 +192,65 @@ export function McpDetails({
         </p>
       )}
 
-      <div className="flex flex-col">
-        {(statusDisplay || showStatusAction) && (
+      {capabilityHub ? (
+        <McpManagement
+          author={liveServer.author}
+          server={availableMCPServers.find((server) => server.serverName === serverName)}
+        />
+      ) : (
+        <div className="flex flex-col">
+          {(statusDisplay || showStatusAction) && (
+            <div
+              className={cn(
+                'flex items-center',
+                statusDisplay
+                  ? 'border-border-light bg-surface-secondary justify-between rounded-xl border px-3 py-2.5'
+                  : 'justify-end',
+              )}
+            >
+              {statusDisplay && (
+                <div className="flex items-center gap-2">
+                  <span
+                    className={cn('size-2.5 rounded-full', statusDisplay.dotClass)}
+                    aria-hidden="true"
+                  />
+                  <span className="text-text-primary text-sm font-medium">
+                    {localize(statusDisplay.labelKey, { 0: serverName })}
+                  </span>
+                </div>
+              )}
+              {showStatusAction && <MCPServerStatusIcon {...statusIconProps} />}
+            </div>
+          )}
+
+          {/* Connect collapses smoothly once ready. Its top spacing lives inside
+           * the reveal so the parent's flex gap never leaves a hole when it's gone,
+           * and the auto-height dialog follows the grid-rows tween in one motion. */}
           <div
             className={cn(
-              'flex items-center',
-              statusDisplay
-                ? 'border-border-light bg-surface-secondary justify-between rounded-xl border px-3 py-2.5'
-                : 'justify-end',
+              'resize-rows grid motion-reduce:transition-none',
+              isReadyForAgent ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]',
             )}
           >
-            {statusDisplay && (
-              <div className="flex items-center gap-2">
-                <span
-                  className={cn('size-2.5 rounded-full', statusDisplay.dotClass)}
-                  aria-hidden="true"
-                />
-                <span className="text-text-primary text-sm font-medium">
-                  {localize(statusDisplay.labelKey, { 0: serverName })}
-                </span>
-              </div>
-            )}
-            {showStatusAction && <MCPServerStatusIcon {...statusIconProps} />}
-          </div>
-        )}
-
-        {/* Connect collapses smoothly once ready. Its top spacing lives inside
-         * the reveal so the parent's flex gap never leaves a hole when it's gone,
-         * and the auto-height dialog follows the grid-rows tween in one motion. */}
-        <div
-          className={cn(
-            'resize-rows grid motion-reduce:transition-none',
-            isReadyForAgent ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]',
-          )}
-        >
-          <div className="min-h-0 overflow-hidden">
-            <Button
-              type="button"
-              variant={canCancel ? 'outline' : 'submit'}
-              className="mt-5 w-full gap-2"
-              disabled={isBusy && !canCancel}
-              tabIndex={isReadyForAgent ? -1 : undefined}
-              aria-hidden={isReadyForAgent || undefined}
-              onClick={canCancel ? handleCancel : handleConnect}
-            >
-              {isBusy && !canCancel && <Spinner className="size-4" />}
-              {canCancel
-                ? localize('com_ui_cancel')
-                : localize('com_nav_mcp_connect_server', { 0: serverName })}
-            </Button>
+            <div className="min-h-0 overflow-hidden">
+              <Button
+                type="button"
+                variant={canCancel ? 'outline' : 'submit'}
+                className="mt-5 w-full gap-2"
+                disabled={isBusy && !canCancel}
+                tabIndex={isReadyForAgent ? -1 : undefined}
+                aria-hidden={isReadyForAgent || undefined}
+                onClick={canCancel ? handleCancel : handleConnect}
+              >
+                {isBusy && !canCancel && <Spinner className="size-4" />}
+                {canCancel
+                  ? localize('com_ui_cancel')
+                  : localize('com_nav_mcp_connect_server', { 0: serverName })}
+              </Button>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {agent ? (
         <AgentMcpTools
@@ -264,14 +275,18 @@ export function McpDetails({
         </McpTools>
       )}
 
-      {configDialogProps && <MCPConfigDialog {...configDialogProps} />}
-      <McpOAuthDialog
-        open={oauthOpen && !isReadyForAgent}
-        onOpenChange={setOauthOpen}
-        serverName={serverName}
-        oauthUrl={oauthUrl ?? getOAuthUrl(serverName) ?? ''}
-        iconUrl={getIconForItem(item).iconUrl}
-      />
+      {!capabilityHub && (
+        <>
+          {configDialogProps && <MCPConfigDialog {...configDialogProps} />}
+          <McpOAuthDialog
+            open={oauthOpen && !isReadyForAgent}
+            onOpenChange={setOauthOpen}
+            serverName={serverName}
+            oauthUrl={oauthUrl ?? getOAuthUrl(serverName) ?? ''}
+            iconUrl={getIconForItem(item).iconUrl}
+          />
+        </>
+      )}
     </div>
   );
 }

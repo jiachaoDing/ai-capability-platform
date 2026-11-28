@@ -64,7 +64,8 @@ export default function GenericGrantAccessDialog({
   const [menuContainer, setMenuContainer] = useState<HTMLElement | null>(null);
   const peopleSectionId = React.useId();
   const ownerErrorId = React.useId();
-  const canSharePublic = useCanSharePublic(resourceType);
+  const hasPublicPermission = useCanSharePublic(resourceType);
+  const canSharePublic = resourceType !== ResourceType.MCPSERVER && hasPublicPermission;
   const canEditAgentInsights =
     resourceType === ResourceType.AGENT && user?.role === SystemRoles.ADMIN;
   const { hasPeoplePickerAccess, peoplePickerTypeFilter } = usePeoplePickerPermissions();

@@ -46,9 +46,13 @@ export default function CapabilityHub() {
           config.isLoading || tools.isInitialLoading || mcp.serversLoading || mcp.mcpToolsLoading
         }
         retry={hasError ? retry : undefined}
-        renderDetail={(item, close, trigger) => (
-          <ItemDialog item={item} mcp={mcp} onClose={close} trigger={trigger} />
-        )}
+        renderDetail={(item, close, trigger) => {
+          const detail =
+            item?.kind === 'mcp'
+              ? (catalog.find((entry) => entry.kind === 'mcp' && entry.id === item.id) ?? item)
+              : item;
+          return <ItemDialog item={detail} mcp={mcp} onClose={close} trigger={trigger} />;
+        }}
       />
     </main>
   );

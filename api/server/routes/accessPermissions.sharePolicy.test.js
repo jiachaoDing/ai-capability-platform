@@ -150,6 +150,26 @@ describe('Access permissions share policy', () => {
     app.use('/api/permissions', accessPermissionsRouter);
   });
 
+  it.each([
+    { public: true, publicAccessRoleId: AccessRoleIds.MCPSERVER_VIEWER },
+    { updated: [{ type: PrincipalType.PUBLIC, accessRoleId: AccessRoleIds.MCPSERVER_VIEWER }] },
+  ])('requires a publication request for a public MCP grant (%j)', async (body) => {
+    getRoleByName.mockResolvedValue({
+      permissions: {
+        [PermissionTypes.MCP_SERVERS]: {
+          [Permissions.SHARE]: true,
+          [Permissions.SHARE_PUBLIC]: true,
+        },
+      },
+    });
+    const response = await request(app)
+      .put(`/api/permissions/${ResourceType.MCPSERVER}/${resourceId}`)
+      .send(body);
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual({ code: 'mcp_publish_required' });
+    expect(updateResourcePermissions).not.toHaveBeenCalled();
+  });
+
   it.each(sharePolicyCases)(
     'blocks non-public $label sharing when ACL SHARE passes but role SHARE is disabled',
     async ({ resourceType, permissionType, accessRoleId, middlewareOptions }) => {

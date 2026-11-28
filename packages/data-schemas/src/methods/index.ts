@@ -108,6 +108,9 @@ export type {
   ChannelLaneRecord,
 } from './channelRun';
 /* MCP Servers */
+import { createMCPPublicationMethods } from './mcpPublication';
+import type { MCPPublicationMethods } from './mcpPublication';
+export type { MCPPublicationMethods } from './mcpPublication';
 import { createMCPServerMethods, type MCPServerMethods } from './mcpServer';
 import { createCodeEnvironmentMethods, type CodeEnvironmentMethods } from './codeEnvironment';
 /* Plugin Auth */
@@ -340,6 +343,7 @@ export type AllMethods = PermissionPrincipalStorage &
   AgentApiKeyMethods &
   AgentChannelMethods &
   MCPServerMethods &
+  MCPPublicationMethods &
   CodeEnvironmentMethods &
   UserGroupMethods &
   AclEntryMethods &
@@ -591,6 +595,7 @@ export function createMethods(
     ...createAgentCategoryMethods(mongoose),
     ...createAgentApiKeyMethods(mongoose),
     ...createAgentChannelMethods(mongoose, deps.getChannelStorageConfig),
+    ...createMCPPublicationMethods(mongoose),
     ...createMCPServerMethods(mongoose, {
       getSoleOwnedResourceIds: aclEntryMethods.getSoleOwnedResourceIds,
     }),

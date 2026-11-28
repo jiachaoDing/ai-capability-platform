@@ -10,6 +10,7 @@ const {
 const {
   getBasePath,
   createMCPReinitializeHandler,
+  createMCPPublicationHandler,
   getSafeErrorMetadata,
   createSafeUser,
   MCPOAuthHandler,
@@ -116,6 +117,19 @@ const checkMCPCreate = generateCheckAccess({
   permissions: [Permissions.USE, Permissions.CREATE],
   getRoleByName: db.getRoleByName,
 });
+
+router.get('/publications/:source', requireJwtAuth, createMCPPublicationHandler('query', db));
+router.post(
+  '/publications/:source',
+  requireJwtAuth,
+  checkMCPUsePermissions,
+  createMCPPublicationHandler('submit', db),
+);
+router.delete(
+  '/publications/:source/:application',
+  requireJwtAuth,
+  createMCPPublicationHandler('withdraw', db),
+);
 
 /**
  * Get all MCP tools available to the user

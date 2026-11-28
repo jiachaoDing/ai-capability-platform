@@ -1148,6 +1148,18 @@ export const getMCPServers = async (): Promise<mcp.MCPServersListResponse> => {
   return request.get(endpoints.mcp.servers);
 };
 
+export const getMCPPublication = (source: string): Promise<mcp.MCPPublicationResponse> =>
+  request.get(endpoints.mcpPublication(source));
+
+export const submitMCPPublication = (source: string): Promise<mcp.MCPPublicationResponse> =>
+  request.post(endpoints.mcpPublication(source), {});
+
+export const withdrawMCPPublication = (
+  source: string,
+  application: string,
+): Promise<mcp.MCPPublicationResponse> =>
+  request.delete(endpoints.mcpPublication(source, application));
+
 /**
  * Get a single MCP server by ID
  */

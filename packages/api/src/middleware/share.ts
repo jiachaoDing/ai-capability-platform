@@ -222,6 +222,10 @@ export function createSharePolicyMiddleware({ getRoleByName, hasCapability }: Sh
         return next();
       }
 
+      if (req.params.resourceType === ResourceType.MCPSERVER) {
+        return res.status(403).json({ code: 'mcp_publish_required' });
+      }
+
       const result = await getResourcePerms(req, res, 'public sharing');
       if (!result) {
         return;

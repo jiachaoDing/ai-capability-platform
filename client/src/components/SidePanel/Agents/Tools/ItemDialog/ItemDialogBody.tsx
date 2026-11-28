@@ -50,7 +50,7 @@ export function CatalogItemBody({ item, mcp }: { item: AgentItem; mcp: McpCatalo
     case 'tool':
       return <ToolDetails item={item} />;
     case 'mcp':
-      return <McpDetails item={item} {...mcp} />;
+      return <McpDetails item={item} {...mcp} capabilityHub />;
     default:
       return null;
   }

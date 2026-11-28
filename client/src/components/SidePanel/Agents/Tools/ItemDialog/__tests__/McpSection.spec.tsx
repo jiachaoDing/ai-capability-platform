@@ -1,6 +1,8 @@
 import '@testing-library/jest-dom/extend-expect';
+import { PermissionBits } from 'librechat-data-provider';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import type { MCPServerDefinition } from '~/hooks';
 import type { McpItem } from '../../items/types';
 import McpSection, { McpDetails } from '../sections/McpSection';
 
@@ -11,6 +13,8 @@ const mockMcpServersMap = jest.fn((): Map<string, object> => new Map());
 let mockMcpToolsLoading = false;
 const mockGetServerStatusIconProps = jest.fn((): object | null => null);
 const mockInitializeServer = jest.fn();
+const mockAvailableServers = jest.fn((): MCPServerDefinition[] => []);
+const mockCreateAccess = jest.fn(() => true);
 const mockCancelOAuth = jest.fn();
 const mockIsConnectionDeferred = jest.fn((): boolean => false);
 const mockToggleIntentAll = jest.fn();
@@ -63,10 +67,13 @@ jest.mock('~/components/ui', () => ({
 
 jest.mock('~/hooks', () => ({
   useLocalize: () => mockLocalize,
+  useAuthContext: () => ({ user: { id: 'owner' } }),
+  useHasAccess: () => mockCreateAccess(),
   useCopyToClipboard: () => jest.fn(),
   useAgentCapabilities: () => mockCapabilities,
   useGetAgentsConfig: () => ({ agentsConfig: { capabilities: [] } }),
   useMCPServerManager: () => ({
+    availableMCPServers: mockAvailableServers(),
     getServerStatusIconProps: mockGetServerStatusIconProps,
     getConfigDialogProps: () => null,
     initializeServer: mockInitializeServer,
@@ -95,6 +102,18 @@ jest.mock('~/hooks', () => ({
     toggleBackgroundAll: jest.fn(),
     toggleIntentAll: mockToggleIntentAll,
   }),
+}));
+
+jest.mock('~/components/SidePanel/MCPBuilder/MCPServerDialog/Publication', () => ({
+  __esModule: true,
+  default: ({ source, showStatus }: { source: string; showStatus: boolean }) =>
+    showStatus && <button type="button">{`Publish ${source}`}</button>,
+}));
+
+jest.mock('~/components/SidePanel/MCPBuilder/MCPServerDialog', () => ({
+  __esModule: true,
+  default: ({ server, open }: { server: MCPServerDefinition; open: boolean }) =>
+    open && <div role="dialog" aria-label={`Edit ${server.serverName}`} />,
 }));
 
 jest.mock('../../../ApprovalOption', () => ({
@@ -193,6 +212,9 @@ describe('McpSection', () => {
     mockSetValue.mockClear();
     mockGetValues.mockReturnValue([]);
     mockInitializeServer.mockReset();
+    mockAvailableServers.mockReset();
+    mockAvailableServers.mockReturnValue([]);
+    mockCreateAccess.mockReturnValue(true);
     mockCancelOAuth.mockReset();
     mockIsConnectionDeferred.mockReset();
     mockIsConnectionDeferred.mockReturnValue(false);
@@ -241,6 +263,44 @@ describe('McpSection', () => {
     expect(screen.getByText('A')).toBeInTheDocument();
     expect(screen.queryByLabelText('com_ui_tools_mcp_select_all')).not.toBeInTheDocument();
     expect(mockSetValue).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['owner', true, true],
+    ['owner', false, false],
+    ['someone-else', true, false],
+  ])('shows Hub actions for %s with edit permission %s', (author, edit, canEdit) => {
+    mockAvailableServers.mockReturnValue([
+      {
+        serverName: 'srv',
+        dbId: 'resource',
+        effectivePermissions: edit ? PermissionBits.EDIT : PermissionBits.VIEW,
+        config: { type: 'sse', url: 'https://example.test/mcp' },
+      },
+    ]);
+    const servers = new Map([['srv', { ...item.server, author }]]);
+    render(
+      <McpDetails item={item} mcpServersMap={servers} mcpToolsLoading={false} capabilityHub />,
+    );
+
+    expect(screen.getByText('desc')).toBeInTheDocument();
+    expect(screen.getByText('A')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /com_nav_mcp_connect_server/ })).toBeNull();
+    const publish = screen.queryByRole('button', { name: 'Publish resource' });
+    const editButton = screen.queryByRole('button', { name: 'com_ui_edit_mcp_server' });
+    if (author === 'owner') {
+      expect(publish).toBeInTheDocument();
+    } else {
+      expect(publish).toBeNull();
+      expect(screen.getByText('com_ui_tools_mcp_hub_usage')).toBeInTheDocument();
+    }
+    if (canEdit) {
+      fireEvent.click(screen.getByRole('button', { name: 'com_ui_edit_mcp_server' }));
+      expect(screen.getByRole('dialog', { name: 'Edit srv' })).toBeInTheDocument();
+    } else {
+      expect(editButton).toBeNull();
+    }
+    expect(mockInitializeServer).not.toHaveBeenCalled();
   });
 
   test('interpolates the server name when another manager reports a connecting state', () => {

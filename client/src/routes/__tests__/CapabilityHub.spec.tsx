@@ -27,7 +27,7 @@ let mockDesktop = true;
 const config = { type: 'streamable-http', url: 'https://mcp.example.test' } as const;
 const mockServers: MCPServersListResponse = {
   weather: { ...config, serverName: 'weather', title: 'Weather MCP', author: 'user', dbId: 'one' },
-  calendar: { ...config, serverName: 'calendar', title: 'Calendar MCP', source: 'yaml' },
+  calendar: { ...config, serverName: 'calendar', title: 'Calendar MCP' },
 };
 const mockTools = { servers: { weather: { tools: [] } } };
 
@@ -231,6 +231,8 @@ describe('Capability Hub', () => {
       await result.current.create.mutateAsync({ config: { ...config, title: created.title } });
     });
     expect(await screen.findByRole('button', { name: /New MCP/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /New MCP/ }));
+    expect(screen.getByRole('dialog', { name: 'New MCP' })).toBeInTheDocument();
 
     const updated = { ...created, title: 'Renamed MCP' };
     jest.mocked(dataService.updateMCPServer).mockResolvedValue(updated);
@@ -241,6 +243,8 @@ describe('Capability Hub', () => {
       });
     });
     expect(await screen.findByRole('button', { name: /Renamed MCP/ })).toBeInTheDocument();
+    const detail = screen.getByRole('dialog', { name: 'Renamed MCP' });
+    fireEvent.click(within(detail).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('button', { name: /New MCP/ })).not.toBeInTheDocument();
 
     jest.mocked(dataService.deleteMCPServer).mockResolvedValue({ success: true });
