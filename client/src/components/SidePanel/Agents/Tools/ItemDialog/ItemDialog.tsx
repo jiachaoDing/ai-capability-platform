@@ -1,21 +1,27 @@
 import { useCallback, useRef, useState } from 'react';
 import { OGDialog, OGDialogContent } from '@librechat/client';
+import type { RefObject } from 'react';
+import type { McpCatalog } from './sections/McpSection';
 import type { AgentItem } from '../items/types';
 import { AgentPickerPortalContext } from '../../Advanced/AgentList';
+import ItemDialogBody, { CatalogItemBody } from './ItemDialogBody';
 import ItemDialogHeader from './ItemDialogHeader';
-import ItemDialogBody from './ItemDialogBody';
 import { cn } from '~/utils';
 
 interface Props {
   item: AgentItem | null;
-  agentId: string;
   onClose: () => void;
+  trigger?: RefObject<HTMLElement>;
 }
 
-export default function ItemDialog({ item, agentId, onClose }: Props) {
+type Context = { agentId: string; mcp?: never } | { mcp: McpCatalog; agentId?: never };
+
+export default function ItemDialog({ item, agentId, mcp, onClose, trigger }: Props & Context) {
   const [portalElement, setPortalElement] = useState<HTMLDivElement | null>(null);
   const isOrchestration =
-    item?.kind === 'builtin' && (item.id === 'subagents' || item.id === 'handoffs');
+    agentId != null &&
+    item?.kind === 'builtin' &&
+    (item.id === 'subagents' || item.id === 'handoffs');
   const isAction = item?.kind === 'action';
   const contentRef = useRef<HTMLDivElement | null>(null);
   const setContent = useCallback((node: HTMLDivElement | null) => {
@@ -36,6 +42,16 @@ export default function ItemDialog({ item, agentId, onClose }: Props) {
         tabIndex={-1}
         focusOutline="hidden"
         onOpenAutoFocus={handleOpenAutoFocus}
+        onCloseAutoFocus={
+          trigger
+            ? (event) => {
+                if (trigger.current?.isConnected) {
+                  event.preventDefault();
+                  trigger.current.focus();
+                }
+              }
+            : undefined
+        }
         className={cn(
           'w-11/12 gap-0 p-0 md:max-h-[85dvh]',
           isOrchestration ? 'overflow-visible' : 'overflow-hidden',
@@ -55,7 +71,11 @@ export default function ItemDialog({ item, agentId, onClose }: Props) {
               )}
             >
               <AgentPickerPortalContext.Provider value={portalElement}>
-                <ItemDialogBody item={item} agentId={agentId} onClose={onClose} />
+                {mcp ? (
+                  <CatalogItemBody item={item} mcp={mcp} />
+                ) : (
+                  <ItemDialogBody item={item} agentId={agentId} onClose={onClose} />
+                )}
               </AgentPickerPortalContext.Provider>
             </div>
           </div>

@@ -2,7 +2,7 @@ import '@testing-library/jest-dom/extend-expect';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import type { McpItem } from '../../items/types';
-import McpSection from '../sections/McpSection';
+import McpSection, { McpDetails } from '../sections/McpSection';
 
 const mockSetValue = jest.fn();
 const mockGetValues = jest.fn((): string[] => []);
@@ -104,6 +104,7 @@ jest.mock('../../../ApprovalOption', () => ({
 
 jest.mock('../../../MCPToolItem', () => ({
   __esModule: true,
+  MCPToolDetails: ({ tool }: { tool: { name: string } }) => <span>{tool.name}</span>,
   default: ({
     tool,
     isSelected,
@@ -223,6 +224,23 @@ describe('McpSection', () => {
     render(<McpSection item={item} />);
     expect(screen.getByTestId('tool-mcp:srv:a')).toBeInTheDocument();
     expect(screen.getByTestId('tool-mcp:srv:b')).toBeInTheDocument();
+  });
+
+  test('connects and displays discovered tools without selecting them for an agent', async () => {
+    mockInitializeServer.mockResolvedValue({ success: true });
+    const mcpServersMap = new Map();
+    const { rerender } = render(
+      <McpDetails item={item} mcpServersMap={mcpServersMap} mcpToolsLoading={false} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /com_nav_mcp_connect_server/ }));
+    await waitFor(() => expect(mockInitializeServer).toHaveBeenCalledWith('srv', false));
+
+    mcpServersMap.set('srv', { ...item.server, isConnected: true });
+    rerender(<McpDetails item={item} mcpServersMap={mcpServersMap} mcpToolsLoading={false} />);
+
+    expect(screen.getByText('A')).toBeInTheDocument();
+    expect(screen.queryByLabelText('com_ui_tools_mcp_select_all')).not.toBeInTheDocument();
+    expect(mockSetValue).not.toHaveBeenCalled();
   });
 
   test('interpolates the server name when another manager reports a connecting state', () => {

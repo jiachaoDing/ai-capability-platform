@@ -1,13 +1,49 @@
-import useLocalize from '~/hooks/useLocalize';
+import { useEffect } from 'react';
+import { EModelEndpoint } from 'librechat-data-provider';
+import ItemDialog from '~/components/SidePanel/Agents/Tools/ItemDialog/ItemDialog';
+import { useToolCatalog } from '~/components/SidePanel/Agents/Tools/hooks';
+import { activateCatalog, useGetAgentsConfig, useLocalize } from '~/hooks';
+import Marketplace from '~/components/SidePanel/Agents/Tools/Marketplace';
+import { useMcpCatalog } from '~/hooks/MCP/useMcpCatalog';
+import { useAvailableToolsQuery } from '~/data-provider';
 
 export default function CapabilityHub() {
   const localize = useLocalize();
+  const config = useGetAgentsConfig();
+  const tools = useAvailableToolsQuery(EModelEndpoint.agents);
+  const mcp = useMcpCatalog(true);
+  const catalog = useToolCatalog({
+    agentsConfig: config.agentsConfig,
+    regularTools: tools.data,
+    mcpServersMap: mcp.mcpServersMap,
+  });
+
+  useEffect(() => {
+    activateCatalog('mcpServers');
+    activateCatalog('mcpTools');
+  }, []);
+
+  const hasError = config.isError || tools.isError || mcp.serversError || mcp.toolsError;
+  const retry = () => {
+    if (config.isError) void config.refetch();
+    if (tools.isError) void tools.refetch();
+    if (mcp.serversError) void mcp.refetchServers();
+    if (mcp.toolsError) void mcp.refetchTools();
+  };
 
   return (
-    <main className="bg-surface-canvas h-full p-6">
-      <h1 className="text-text-primary text-lg font-semibold">
-        {localize('com_ui_capability_hub')}
-      </h1>
+    <main className="bg-surface-canvas flex h-full min-h-0 flex-col">
+      <h1 className="sr-only">{localize('com_ui_capability_hub')}</h1>
+      <Marketplace
+        catalog={catalog}
+        loading={
+          config.isLoading || tools.isInitialLoading || mcp.serversLoading || mcp.mcpToolsLoading
+        }
+        retry={hasError ? retry : undefined}
+        renderDetail={(item, close, trigger) => (
+          <ItemDialog item={item} mcp={mcp} onClose={close} trigger={trigger} />
+        )}
+      />
     </main>
   );
 }

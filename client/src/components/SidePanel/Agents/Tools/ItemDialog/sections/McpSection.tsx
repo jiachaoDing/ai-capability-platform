@@ -11,12 +11,12 @@ import {
   buildServerNameAliases,
   stripServerNamePrefix,
 } from 'librechat-data-provider';
-import type { MCPServerStatus } from 'librechat-data-provider';
-import type { MouseEvent } from 'react';
+import type { MCPServerStatus, AgentToolType } from 'librechat-data-provider';
+import type { Dispatch, MouseEvent, ReactNode, SetStateAction } from 'react';
 import type { MCPConnectionView } from '~/hooks/MCP/connection';
 import type { TranslationKeys } from '~/hooks/useLocalize';
+import type { AgentForm, MCPServerInfo } from '~/common';
 import type { McpItem } from '../../items/types';
-import type { AgentForm } from '~/common';
 import {
   getMCPStatusColor,
   getMCPDisplayStatus,
@@ -31,13 +31,13 @@ import {
 } from '~/hooks';
 import { matchesMcpServer, mcpAllToken, mcpServerToken } from '../../items/selectors';
 import MCPServerStatusIcon from '~/components/MCP/MCPServerStatusIcon';
+import MCPToolItem, { MCPToolDetails } from '../../../MCPToolItem';
 import MCPConfigDialog from '~/components/MCP/MCPConfigDialog';
 import McpOAuthDialog from '~/components/MCP/McpOAuthDialog';
 import ApprovalOption from '../../../ApprovalOption';
 import { useAgentPanelContext } from '~/Providers';
 import { getIconForItem } from '../../items/icons';
 import OptionToggle from '../../../OptionToggle';
-import MCPToolItem from '../../../MCPToolItem';
 import { Collapse } from '~/components/ui';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -67,13 +67,29 @@ function getStatusDisplay(
   };
 }
 
-interface Props {
-  item: McpItem;
+export interface McpCatalog {
+  mcpServersMap: Map<string, MCPServerInfo>;
+  mcpToolsLoading: boolean;
 }
 
-export default function McpSection({ item }: Props) {
+export default function McpSection({ item }: { item: McpItem }) {
+  const { mcpServersMap, mcpToolsLoading } = useAgentPanelContext();
+  return (
+    <McpDetails item={item} mcpServersMap={mcpServersMap} mcpToolsLoading={mcpToolsLoading} agent />
+  );
+}
+
+export function McpDetails({
+  item,
+  mcpServersMap,
+  mcpToolsLoading,
+  agent = false,
+}: McpCatalog & {
+  item: McpItem;
+  agent?: boolean;
+}) {
   const localize = useLocalize();
-  const { control, getValues, setValue } = useFormContext<AgentForm>();
+  const [autoSelectPending, setAutoSelectPending] = useState(false);
   const {
     getServerStatusIconProps,
     getConfigDialogProps,
@@ -85,8 +101,204 @@ export default function McpSection({ item }: Props) {
   const [oauthOpen, setOauthOpen] = useState(false);
   const [oauthUrl, setOauthUrl] = useState<string | null>(null);
   const [prevReadyForAgent, setPrevReadyForAgent] = useState(false);
-  const [autoSelectPending, setAutoSelectPending] = useState(false);
-  const { mcpServersMap, mcpToolsLoading } = useAgentPanelContext();
+  const serverName = item.server.serverName;
+  /** Live server data — `item.server` is a snapshot from card click and goes stale once
+   * the MCP query refetches (e.g., after a server connects), so read from the live map. */
+  const liveServer = mcpServersMap.get(serverName) ?? item.server;
+  const tools = useMemo(() => liveServer.tools ?? [], [liveServer.tools]);
+  const hasTools = tools.length > 0;
+
+  const statusIconProps = getServerStatusIconProps(serverName);
+  const configDialogProps = getConfigDialogProps();
+  const connectionState = statusIconProps?.serverStatus?.connectionState;
+  const presentation = statusIconProps?.view?.state ?? connectionState;
+  const isInitializing = statusIconProps?.isInitializing ?? false;
+  const statusDisplay = getStatusDisplay(
+    statusIconProps?.serverStatus,
+    isInitializing,
+    liveServer.isConfigured,
+    statusIconProps?.view,
+  );
+  /** A connected server's tools arrive with the (cold-cache) MCP tools fetch, and
+   * the server is also briefly toolless while initializing — show a skeleton in
+   * both cases instead of a misleading "no tools" message. */
+  const toolsLoading =
+    !hasTools && (mcpToolsLoading || isInitializing || presentation === 'connecting');
+  const isConnected = connectionState === 'connected' || liveServer.isConnected === true;
+  const isReadyForAgent =
+    statusIconProps?.view?.canUse ?? liveServer.isReadyForAgent ?? isConnected;
+  const isBusy = isInitializing || presentation === 'connecting';
+  const showStatusAction =
+    isReadyForAgent && statusIconProps != null && shouldShowActionButton(statusIconProps);
+  const canCancel = statusIconProps?.canCancel === true;
+
+  /** Close + clear the OAuth dialog once the server is ready, and don't let it
+   * reopen on its own if the connection later drops. No useEffect — adjust state
+   * during render by comparing against the previous connection result. */
+  if (prevReadyForAgent !== isReadyForAgent) {
+    setPrevReadyForAgent(isReadyForAgent);
+    if (isReadyForAgent) {
+      setOauthOpen(false);
+      setOauthUrl(null);
+    }
+  }
+
+  /** Connect inline from this first dialog. Servers with custom user variables are
+   * routed to the config dialog (which sets the vars and initializes); others
+   * connect directly. `autoOpenOAuth=false` surfaces the URL in our OAuth dialog
+   * (continue / copy / QR) instead of the browser silently opening a tab. */
+  const handleConnect = async (e: MouseEvent) => {
+    setAutoSelectPending(agent);
+    if (statusIconProps != null && statusIconProps.hasCustomUserVars) {
+      /** A stale deferred flag from an earlier attempt must not fire the
+       * auto-attach effect while the config dialog is open — only this
+       * attempt's outcome (recorded on save → initialize) counts. The direct
+       * path below needs no reset: initializeServer clears it up front. */
+      resetConnectionDeferred(serverName);
+      statusIconProps.onConfigClick(e);
+      return;
+    }
+    try {
+      const res = await initializeServer(serverName, false);
+      if (res == null || !res.success) {
+        setAutoSelectPending(false);
+        return;
+      }
+      if (res.oauthRequired && res.oauthUrl) {
+        setOauthUrl(res.oauthUrl);
+        setOauthOpen(true);
+      }
+    } catch {
+      setAutoSelectPending(false);
+    }
+  };
+
+  const handleCancel = (e: MouseEvent) => {
+    setAutoSelectPending(false);
+    setOauthOpen(false);
+    setOauthUrl(null);
+    statusIconProps?.onCancel(e);
+  };
+
+  return (
+    <div className="flex flex-col gap-5">
+      {item.description && (
+        <p className="text-text-secondary max-h-40 overflow-y-auto text-sm leading-relaxed whitespace-pre-wrap">
+          {item.description}
+        </p>
+      )}
+
+      <div className="flex flex-col">
+        {(statusDisplay || showStatusAction) && (
+          <div
+            className={cn(
+              'flex items-center',
+              statusDisplay
+                ? 'border-border-light bg-surface-secondary justify-between rounded-xl border px-3 py-2.5'
+                : 'justify-end',
+            )}
+          >
+            {statusDisplay && (
+              <div className="flex items-center gap-2">
+                <span
+                  className={cn('size-2.5 rounded-full', statusDisplay.dotClass)}
+                  aria-hidden="true"
+                />
+                <span className="text-text-primary text-sm font-medium">
+                  {localize(statusDisplay.labelKey, { 0: serverName })}
+                </span>
+              </div>
+            )}
+            {showStatusAction && <MCPServerStatusIcon {...statusIconProps} />}
+          </div>
+        )}
+
+        {/* Connect collapses smoothly once ready. Its top spacing lives inside
+         * the reveal so the parent's flex gap never leaves a hole when it's gone,
+         * and the auto-height dialog follows the grid-rows tween in one motion. */}
+        <div
+          className={cn(
+            'resize-rows grid motion-reduce:transition-none',
+            isReadyForAgent ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]',
+          )}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <Button
+              type="button"
+              variant={canCancel ? 'outline' : 'submit'}
+              className="mt-5 w-full gap-2"
+              disabled={isBusy && !canCancel}
+              tabIndex={isReadyForAgent ? -1 : undefined}
+              aria-hidden={isReadyForAgent || undefined}
+              onClick={canCancel ? handleCancel : handleConnect}
+            >
+              {isBusy && !canCancel && <Spinner className="size-4" />}
+              {canCancel
+                ? localize('com_ui_cancel')
+                : localize('com_nav_mcp_connect_server', { 0: serverName })}
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {agent ? (
+        <AgentMcpTools
+          serverName={serverName}
+          tools={tools}
+          mcpServersMap={mcpServersMap}
+          toolsLoading={toolsLoading}
+          isReadyForAgent={isReadyForAgent}
+          initConnectionDeferred={isConnectionDeferred(serverName)}
+          autoSelectPending={autoSelectPending}
+          setAutoSelectPending={setAutoSelectPending}
+        />
+      ) : (
+        <McpTools
+          tools={tools}
+          loading={toolsLoading}
+          emptyKey={isReadyForAgent ? 'com_ui_tools_mcp_runtime_tools_available' : undefined}
+        >
+          {tools.map((tool) => (
+            <MCPToolDetails key={tool.tool_id} tool={tool} />
+          ))}
+        </McpTools>
+      )}
+
+      {configDialogProps && <MCPConfigDialog {...configDialogProps} />}
+      <McpOAuthDialog
+        open={oauthOpen && !isReadyForAgent}
+        onOpenChange={setOauthOpen}
+        serverName={serverName}
+        oauthUrl={oauthUrl ?? getOAuthUrl(serverName) ?? ''}
+        iconUrl={getIconForItem(item).iconUrl}
+      />
+    </div>
+  );
+}
+
+interface AgentMcpToolsProps {
+  serverName: string;
+  tools: AgentToolType[];
+  mcpServersMap: McpCatalog['mcpServersMap'];
+  toolsLoading: boolean;
+  isReadyForAgent: boolean;
+  initConnectionDeferred: boolean;
+  autoSelectPending: boolean;
+  setAutoSelectPending: Dispatch<SetStateAction<boolean>>;
+}
+
+function AgentMcpTools({
+  serverName,
+  tools,
+  mcpServersMap,
+  toolsLoading,
+  isReadyForAgent,
+  initConnectionDeferred,
+  autoSelectPending,
+  setAutoSelectPending,
+}: AgentMcpToolsProps) {
+  const localize = useLocalize();
+  const { control, getValues, setValue } = useFormContext<AgentForm>();
   const { agentsConfig } = useGetAgentsConfig();
   const {
     codeEnabled,
@@ -119,13 +331,8 @@ export default function McpSection({ item }: Props) {
     setToolApprovalMode,
   } = useMCPToolOptions();
 
-  const serverName = item.server.serverName;
   const serverToken = mcpServerToken(serverName);
   const serverAllToken = mcpAllToken(serverName);
-  /** Live server data — `item.server` is a snapshot from card click and goes stale once
-   * the MCP query refetches (e.g., after a server connects), so read from the live map. */
-  const liveServer = mcpServersMap.get(serverName) ?? item.server;
-  const tools = useMemo(() => liveServer.tools ?? [], [liveServer.tools]);
   const hasTools = tools.length > 0;
 
   /** Subscribe to the tools field so selection toggles re-render this section.
@@ -340,41 +547,6 @@ export default function McpSection({ item }: Props) {
    *  and its all-state only consider tools the label can actually reach. */
   const intentEligibleTools = tools.filter((tool) => !isToolProgrammaticOnly(tool.tool_id));
   const allIntent = areAllToolsIntent(intentEligibleTools);
-  const statusIconProps = getServerStatusIconProps(serverName);
-  const configDialogProps = getConfigDialogProps();
-  const connectionState = statusIconProps?.serverStatus?.connectionState;
-  const presentation = statusIconProps?.view?.state ?? connectionState;
-  const isInitializing = statusIconProps?.isInitializing ?? false;
-  const statusDisplay = getStatusDisplay(
-    statusIconProps?.serverStatus,
-    isInitializing,
-    liveServer.isConfigured,
-    statusIconProps?.view,
-  );
-  /** A connected server's tools arrive with the (cold-cache) MCP tools fetch, and
-   * the server is also briefly toolless while initializing — show a skeleton in
-   * both cases instead of a misleading "no tools" message. */
-  const toolsLoading =
-    !hasTools && (mcpToolsLoading || isInitializing || presentation === 'connecting');
-  const isConnected = connectionState === 'connected' || liveServer.isConnected === true;
-  const isReadyForAgent =
-    statusIconProps?.view?.canUse ?? liveServer.isReadyForAgent ?? isConnected;
-  const isBusy = isInitializing || presentation === 'connecting';
-  const showStatusAction =
-    isReadyForAgent && statusIconProps != null && shouldShowActionButton(statusIconProps);
-  const canCancel = statusIconProps?.canCancel === true;
-
-  /** Close + clear the OAuth dialog once the server is ready, and don't let it
-   * reopen on its own if the connection later drops. No useEffect — adjust state
-   * during render by comparing against the previous connection result. */
-  if (prevReadyForAgent !== isReadyForAgent) {
-    setPrevReadyForAgent(isReadyForAgent);
-    if (isReadyForAgent) {
-      setOauthOpen(false);
-      setOauthUrl(null);
-    }
-  }
-
   /** Connecting from this dialog implies the user wants the server's tools:
    * once the connection settles and the tools arrive (query refetch for direct
    * connects, polling for OAuth), select them all — an effect because both
@@ -383,7 +555,6 @@ export default function McpSection({ item }: Props) {
    * A ready server can still have an empty instance catalog when discovery needs
    * user credentials or chat fields. Attach its runtime wildcard once loading
    * settles. Deferred init also covers connects behind the customUserVars dialog. */
-  const initConnectionDeferred = isConnectionDeferred(serverName);
   const runtimeToolsAvailable =
     !hasTools && !toolsLoading && (isWildcardAttached || isReadyForAgent);
   const runtimeToolsMessage = isWildcardAttached
@@ -407,6 +578,7 @@ export default function McpSection({ item }: Props) {
     updateFormTools(tools.map((t) => t.tool_id));
   }, [
     autoSelectPending,
+    setAutoSelectPending,
     initConnectionDeferred,
     toolsLoading,
     isReadyForAgent,
@@ -417,109 +589,13 @@ export default function McpSection({ item }: Props) {
     isWildcardAttached,
   ]);
 
-  /** Connect inline from this first dialog. Servers with custom user variables are
-   * routed to the config dialog (which sets the vars and initializes); others
-   * connect directly. `autoOpenOAuth=false` surfaces the URL in our OAuth dialog
-   * (continue / copy / QR) instead of the browser silently opening a tab. */
-  const handleConnect = async (e: MouseEvent) => {
-    setAutoSelectPending(true);
-    if (statusIconProps != null && statusIconProps.hasCustomUserVars) {
-      /** A stale deferred flag from an earlier attempt must not fire the
-       * auto-attach effect while the config dialog is open — only this
-       * attempt's outcome (recorded on save → initialize) counts. The direct
-       * path below needs no reset: initializeServer clears it up front. */
-      resetConnectionDeferred(serverName);
-      statusIconProps.onConfigClick(e);
-      return;
-    }
-    try {
-      const res = await initializeServer(serverName, false);
-      if (res == null || !res.success) {
-        setAutoSelectPending(false);
-        return;
-      }
-      if (res.oauthRequired && res.oauthUrl) {
-        setOauthUrl(res.oauthUrl);
-        setOauthOpen(true);
-      }
-    } catch {
-      setAutoSelectPending(false);
-    }
-  };
-
-  const handleCancel = (e: MouseEvent) => {
-    setAutoSelectPending(false);
-    setOauthOpen(false);
-    setOauthUrl(null);
-    statusIconProps?.onCancel(e);
-  };
-
   return (
-    <div className="flex flex-col gap-5">
-      {item.description && (
-        <p className="text-text-secondary max-h-40 overflow-y-auto text-sm leading-relaxed whitespace-pre-wrap">
-          {item.description}
-        </p>
-      )}
-
-      <div className="flex flex-col">
-        {(statusDisplay || showStatusAction) && (
-          <div
-            className={cn(
-              'flex items-center',
-              statusDisplay
-                ? 'border-border-light bg-surface-secondary justify-between rounded-xl border px-3 py-2.5'
-                : 'justify-end',
-            )}
-          >
-            {statusDisplay && (
-              <div className="flex items-center gap-2">
-                <span
-                  className={cn('size-2.5 rounded-full', statusDisplay.dotClass)}
-                  aria-hidden="true"
-                />
-                <span className="text-text-primary text-sm font-medium">
-                  {localize(statusDisplay.labelKey, { 0: serverName })}
-                </span>
-              </div>
-            )}
-            {showStatusAction && <MCPServerStatusIcon {...statusIconProps} />}
-          </div>
-        )}
-
-        {/* Connect collapses smoothly once ready. Its top spacing lives inside
-         * the reveal so the parent's flex gap never leaves a hole when it's gone,
-         * and the auto-height dialog follows the grid-rows tween in one motion. */}
-        <div
-          className={cn(
-            'resize-rows grid motion-reduce:transition-none',
-            isReadyForAgent ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]',
-          )}
-        >
-          <div className="min-h-0 overflow-hidden">
-            <Button
-              type="button"
-              variant={canCancel ? 'outline' : 'submit'}
-              className="mt-5 w-full gap-2"
-              disabled={isBusy && !canCancel}
-              tabIndex={isReadyForAgent ? -1 : undefined}
-              aria-hidden={isReadyForAgent || undefined}
-              onClick={canCancel ? handleCancel : handleConnect}
-            >
-              {isBusy && !canCancel && <Spinner className="size-4" />}
-              {canCancel
-                ? localize('com_ui_cancel')
-                : localize('com_nav_mcp_connect_server', { 0: serverName })}
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <span className="text-text-secondary text-2xs font-medium tracking-wide uppercase">
-            {localize('com_ui_tools_mcp_tools_section')}
-          </span>
+    <McpTools
+      tools={tools}
+      loading={toolsLoading}
+      emptyKey={runtimeToolsAvailable ? runtimeToolsMessage : undefined}
+      actions={
+        <>
           {(hasTools || runtimeToolsAvailable) && (
             <div className="flex items-center gap-0.5">
               {hasTools && deferredToolsEnabled && (
@@ -608,81 +684,96 @@ export default function McpSection({ item }: Props) {
               </label>
             </div>
           )}
-        </div>
-        {/* Loading skeleton, tool list, and empty state share one slot and
-         * cross-swap via stacked collapses so their differing heights morph
-         * smoothly; the dialog's auto-height follows in a single motion. */}
-        <div>
-          <Collapse open={hasTools}>
-            <div className="flex flex-col gap-1">
-              {tools.map((tool) => (
-                <MCPToolItem
-                  key={tool.tool_id}
-                  tool={tool}
-                  approvalAgentId={getValues('id')}
-                  approvalConstraint={getToolApprovalConstraint(
-                    agentsConfig?.toolApproval,
-                    tool.tool_id,
-                  )}
-                  approvalMode={formToolOptions?.[tool.tool_id]?.approval_mode}
-                  approvalsEnabled={approvalsEnabled}
-                  onApprovalModeChange={(mode) => setToolApprovalMode([tool.tool_id], mode)}
-                  isSelected={selectedTools.includes(tool.tool_id)}
-                  isDeferred={deferredToolsEnabled && isToolDeferred(tool.tool_id)}
-                  isProgrammatic={programmaticToolsEnabled && isToolProgrammatic(tool.tool_id)}
-                  isBackground={backgroundToolsEnabled && isToolBackground(tool.tool_id)}
-                  isIntent={
-                    toolIntentsEnabled &&
-                    isToolIntent(tool.tool_id) &&
-                    !isToolProgrammaticOnly(tool.tool_id)
-                  }
-                  intentDisabled={isToolProgrammaticOnly(tool.tool_id)}
-                  deferredToolsEnabled={deferredToolsEnabled}
-                  programmaticToolsEnabled={programmaticToolsEnabled}
-                  programmaticToolsAvailable={programmaticToolsAvailable}
-                  backgroundToolsEnabled={backgroundToolsEnabled}
-                  toolIntentsEnabled={toolIntentsEnabled}
-                  onToggleSelect={() => toggleToolSelect(tool.tool_id)}
-                  onToggleDefer={() => toggleToolDefer(tool.tool_id)}
-                  onToggleProgrammatic={() => toggleToolProgrammatic(tool.tool_id)}
-                  onToggleBackground={() => toggleToolBackground(tool.tool_id)}
-                  onToggleIntent={() => toggleToolIntent(tool.tool_id)}
-                />
-              ))}
-            </div>
-          </Collapse>
-          <Collapse open={!hasTools && toolsLoading}>
-            <div className="flex flex-col gap-1" aria-busy="true" aria-live="polite">
-              <div className="flex items-center gap-2.5 rounded-lg px-2 py-2">
-                <Skeleton className="size-4 shrink-0 rounded" />
-                <Skeleton className="h-4 w-3/5 rounded" />
-              </div>
-              <div className="flex items-center gap-2.5 rounded-lg px-2 py-2">
-                <Skeleton className="size-4 shrink-0 rounded" />
-                <Skeleton className="h-4 w-1/2 rounded" />
-              </div>
-              <div className="flex items-center gap-2.5 rounded-lg px-2 py-2">
-                <Skeleton className="size-4 shrink-0 rounded" />
-                <Skeleton className="h-4 w-2/5 rounded" />
-              </div>
-            </div>
-          </Collapse>
-          <Collapse open={!hasTools && !toolsLoading}>
-            <p className="border-border-light text-text-tertiary rounded-xl border border-dashed p-3 text-center text-xs">
-              {localize(runtimeToolsAvailable ? runtimeToolsMessage : 'com_ui_tools_mcp_no_tools')}
-            </p>
-          </Collapse>
-        </div>
-      </div>
+        </>
+      }
+    >
+      {tools.map((tool) => (
+        <MCPToolItem
+          key={tool.tool_id}
+          tool={tool}
+          approvalAgentId={getValues('id')}
+          approvalConstraint={getToolApprovalConstraint(agentsConfig?.toolApproval, tool.tool_id)}
+          approvalMode={formToolOptions?.[tool.tool_id]?.approval_mode}
+          approvalsEnabled={approvalsEnabled}
+          onApprovalModeChange={(mode) => setToolApprovalMode([tool.tool_id], mode)}
+          isSelected={selectedTools.includes(tool.tool_id)}
+          isDeferred={deferredToolsEnabled && isToolDeferred(tool.tool_id)}
+          isProgrammatic={programmaticToolsEnabled && isToolProgrammatic(tool.tool_id)}
+          isBackground={backgroundToolsEnabled && isToolBackground(tool.tool_id)}
+          isIntent={
+            toolIntentsEnabled &&
+            isToolIntent(tool.tool_id) &&
+            !isToolProgrammaticOnly(tool.tool_id)
+          }
+          intentDisabled={isToolProgrammaticOnly(tool.tool_id)}
+          deferredToolsEnabled={deferredToolsEnabled}
+          programmaticToolsEnabled={programmaticToolsEnabled}
+          programmaticToolsAvailable={programmaticToolsAvailable}
+          backgroundToolsEnabled={backgroundToolsEnabled}
+          toolIntentsEnabled={toolIntentsEnabled}
+          onToggleSelect={() => toggleToolSelect(tool.tool_id)}
+          onToggleDefer={() => toggleToolDefer(tool.tool_id)}
+          onToggleProgrammatic={() => toggleToolProgrammatic(tool.tool_id)}
+          onToggleBackground={() => toggleToolBackground(tool.tool_id)}
+          onToggleIntent={() => toggleToolIntent(tool.tool_id)}
+        />
+      ))}
+    </McpTools>
+  );
+}
 
-      {configDialogProps && <MCPConfigDialog {...configDialogProps} />}
-      <McpOAuthDialog
-        open={oauthOpen && !isReadyForAgent}
-        onOpenChange={setOauthOpen}
-        serverName={serverName}
-        oauthUrl={oauthUrl ?? getOAuthUrl(serverName) ?? ''}
-        iconUrl={getIconForItem(item).iconUrl}
-      />
+function McpTools({
+  tools,
+  loading,
+  emptyKey = 'com_ui_tools_mcp_no_tools',
+  actions,
+  children,
+}: {
+  tools: AgentToolType[];
+  loading: boolean;
+  emptyKey?: TranslationKeys;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  const localize = useLocalize();
+  const hasTools = tools.length > 0;
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <span className="text-text-secondary text-2xs font-medium tracking-wide uppercase">
+          {localize('com_ui_tools_mcp_tools_section')}
+        </span>
+        {actions}
+      </div>
+      {/* Loading skeleton, tool list, and empty state share one slot and
+       * cross-swap via stacked collapses so their differing heights morph
+       * smoothly; the dialog's auto-height follows in a single motion. */}
+      <div>
+        <Collapse open={hasTools}>
+          <div className="flex flex-col gap-1">{children}</div>
+        </Collapse>
+        <Collapse open={!hasTools && loading}>
+          <div className="flex flex-col gap-1" aria-busy="true" aria-live="polite">
+            <div className="flex items-center gap-2.5 rounded-lg px-2 py-2">
+              <Skeleton className="size-4 shrink-0 rounded" />
+              <Skeleton className="h-4 w-3/5 rounded" />
+            </div>
+            <div className="flex items-center gap-2.5 rounded-lg px-2 py-2">
+              <Skeleton className="size-4 shrink-0 rounded" />
+              <Skeleton className="h-4 w-1/2 rounded" />
+            </div>
+            <div className="flex items-center gap-2.5 rounded-lg px-2 py-2">
+              <Skeleton className="size-4 shrink-0 rounded" />
+              <Skeleton className="h-4 w-2/5 rounded" />
+            </div>
+          </div>
+        </Collapse>
+        <Collapse open={!hasTools && !loading}>
+          <p className="border-border-light text-text-tertiary rounded-xl border border-dashed p-3 text-center text-xs">
+            {localize(emptyKey)}
+          </p>
+        </Collapse>
+      </div>
     </div>
   );
 }

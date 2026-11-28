@@ -12,8 +12,8 @@ import {
   PermissionTypes,
   AgentCapabilities,
 } from 'librechat-data-provider';
-import type { TSkillSummary } from 'librechat-data-provider';
-import type { AgentForm, ExtendedFile } from '~/common';
+import type { Action, TAgentsEndpoint, TPlugin, TSkillSummary } from 'librechat-data-provider';
+import type { AgentForm, ExtendedFile, MCPServerInfo } from '~/common';
 import type { AgentItem } from './items/types';
 import { useVerifyAgentToolAuth, useGetAgentFiles } from '~/data-provider';
 import { useLocalize, useHasAccess, useHasMemoryAccess } from '~/hooks';
@@ -72,8 +72,7 @@ export function useWebSearchUserProvided(): boolean {
  * so both the selected list (`ToolsSection`) and the marketplace
  * (`ToolsMarketplaceDialog`) gate the catalog item identically.
  */
-export function useShowMemory(): boolean {
-  const { agentsConfig } = useAgentPanelContext();
+function useShowMemory(agentsConfig: TAgentsEndpoint | null | undefined): boolean {
   const hasMemoryAccess = useHasMemoryAccess();
   const { user } = useAuthContext();
   return useMemo(() => {
@@ -146,19 +145,25 @@ export interface AgentItemsResult {
 
 const NO_SKILLS: TSkillSummary[] = [];
 
-/**
- * Single catalog + selection pipeline over the agent form, shared by the
- * selected list (`ToolsSection`) and the marketplace (`ToolsMarketplaceDialog`)
- * so the two can never diverge on gating or selection semantics. Must be
- * rendered inside the agent form's `FormProvider` and `AgentPanelContext`.
- */
-export function useAgentItems({
-  agentId,
+const NO_ACTIONS: Action[] = [];
+
+interface CatalogOptions {
+  agentsConfig?: TAgentsEndpoint | null;
+  regularTools?: TPlugin[];
+  mcpServersMap: Map<string, MCPServerInfo>;
+  skills?: TSkillSummary[];
+  skillsPermission?: boolean;
+  agentActions?: Action[];
+}
+
+export function useToolCatalog({
+  agentsConfig,
+  regularTools,
+  mcpServersMap,
   skills = NO_SKILLS,
   skillsPermission = false,
-}: UseAgentItemsOptions): AgentItemsResult {
-  const { control } = useFormContext<AgentForm>();
-  const { agentsConfig, regularTools, mcpServersMap, actions } = useAgentPanelContext();
+  agentActions = NO_ACTIONS,
+}: CatalogOptions): AgentItem[] {
   const hasMcpAccess = useHasAccess({
     permissionType: PermissionTypes.MCP_SERVERS,
     permission: Permissions.USE,
@@ -175,34 +180,16 @@ export function useAgentItems({
     permissionType: PermissionTypes.FILE_SEARCH,
     permission: Permissions.USE,
   });
-  const showMemory = useShowMemory();
+  const showMemory = useShowMemory(agentsConfig);
   const webSearchUserProvided = useWebSearchUserProvided();
   const builtinAuthMap = useBuiltinAuthMap();
 
-  const subagents = useWatch({ control, name: 'subagents' });
-  const edges = useWatch({ control, name: 'edges' });
-  const toolsField = useWatch({ control, name: 'tools' });
-  const skillsWatch = useWatch({ control, name: 'skills' });
-  const tools = useMemo(() => (toolsField ?? []) as string[], [toolsField]);
-  const skillsField = useMemo(() => (skillsWatch ?? []) as string[], [skillsWatch]);
-  const executeCode = (useWatch({ control, name: 'execute_code' }) ?? false) as boolean;
-  const webSearch = (useWatch({ control, name: 'web_search' }) ?? false) as boolean;
-  const fileSearch = (useWatch({ control, name: 'file_search' }) ?? false) as boolean;
-  const memory = (useWatch({ control, name: 'memory' }) ?? false) as boolean;
-  const artifacts = (useWatch({ control, name: 'artifacts' }) ?? '') as string;
-  const { contextFiles, knowledgeFiles, codeFiles } = useAgentFileEntries();
-
-  const agentActions = useMemo(
-    () => (actions ?? []).filter((a) => a.agent_id === agentId),
-    [actions, agentId],
-  );
-
-  const catalog = useMemo(
+  return useMemo(
     () =>
       buildCatalog({
         agentsConfig: { capabilities: agentsConfig?.capabilities ?? [] },
         regularTools: regularTools ?? [],
-        mcpServersMap: mcpServersMap ?? new Map(),
+        mcpServersMap,
         skills,
         actions: agentActions,
         permissions: {
@@ -232,6 +219,47 @@ export function useAgentItems({
       builtinAuthMap,
     ],
   );
+}
+
+/**
+ * Single catalog + selection pipeline over the agent form, shared by the
+ * selected list (`ToolsSection`) and the marketplace (`ToolsMarketplaceDialog`)
+ * so the two can never diverge on gating or selection semantics. Must be
+ * rendered inside the agent form's `FormProvider` and `AgentPanelContext`.
+ */
+export function useAgentItems({
+  agentId,
+  skills = NO_SKILLS,
+  skillsPermission = false,
+}: UseAgentItemsOptions): AgentItemsResult {
+  const { control } = useFormContext<AgentForm>();
+  const { agentsConfig, regularTools, mcpServersMap, actions } = useAgentPanelContext();
+  const subagents = useWatch({ control, name: 'subagents' });
+  const edges = useWatch({ control, name: 'edges' });
+  const toolsField = useWatch({ control, name: 'tools' });
+  const skillsWatch = useWatch({ control, name: 'skills' });
+  const tools = useMemo(() => (toolsField ?? []) as string[], [toolsField]);
+  const skillsField = useMemo(() => (skillsWatch ?? []) as string[], [skillsWatch]);
+  const executeCode = (useWatch({ control, name: 'execute_code' }) ?? false) as boolean;
+  const webSearch = (useWatch({ control, name: 'web_search' }) ?? false) as boolean;
+  const fileSearch = (useWatch({ control, name: 'file_search' }) ?? false) as boolean;
+  const memory = (useWatch({ control, name: 'memory' }) ?? false) as boolean;
+  const artifacts = (useWatch({ control, name: 'artifacts' }) ?? '') as string;
+  const { contextFiles, knowledgeFiles, codeFiles } = useAgentFileEntries();
+
+  const agentActions = useMemo(
+    () => (actions ?? []).filter((a) => a.agent_id === agentId),
+    [actions, agentId],
+  );
+
+  const catalog = useToolCatalog({
+    agentsConfig,
+    regularTools,
+    mcpServersMap,
+    skills,
+    skillsPermission,
+    agentActions,
+  });
 
   const selected = useMemo(
     () =>

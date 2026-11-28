@@ -4,15 +4,10 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import MarketplaceSidebar from '../MarketplaceSidebar';
 
 let mockHasMcpCreateAccess = true;
-let mockCapabilities: string[] = ['actions'];
 
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
   useHasAccess: () => mockHasMcpCreateAccess,
-}));
-
-jest.mock('~/Providers', () => ({
-  useAgentPanelContext: () => ({ agentsConfig: { capabilities: mockCapabilities } }),
 }));
 
 jest.mock('@ariakit/react/menu', () => ({
@@ -59,11 +54,11 @@ describe('MarketplaceSidebar', () => {
     onSelectKind: jest.fn(),
     counts: { tool: 2, skill: 3, mcp: 1, action: 0, builtin: 5 },
     totalCount: 11,
+    canCreateAction: true,
   };
 
   beforeEach(() => {
     mockHasMcpCreateAccess = true;
-    mockCapabilities = ['actions'];
   });
 
   test('shows the All entry with total count', () => {
@@ -133,8 +128,9 @@ describe('MarketplaceSidebar', () => {
     });
 
     test('hides the Actions entry when the actions capability is disabled', () => {
-      mockCapabilities = [];
-      render(<MarketplaceSidebar {...defaultProps} onCreateNew={jest.fn()} />);
+      render(
+        <MarketplaceSidebar {...defaultProps} canCreateAction={false} onCreateNew={jest.fn()} />,
+      );
       expect(screen.getAllByTestId('create-item').map((el) => el.textContent)).toEqual([
         'com_ui_tools_kind_mcp',
       ]);
@@ -142,8 +138,9 @@ describe('MarketplaceSidebar', () => {
 
     test('hides the Create New button entirely when nothing can be created', () => {
       mockHasMcpCreateAccess = false;
-      mockCapabilities = [];
-      render(<MarketplaceSidebar {...defaultProps} onCreateNew={jest.fn()} />);
+      render(
+        <MarketplaceSidebar {...defaultProps} canCreateAction={false} onCreateNew={jest.fn()} />,
+      );
       expect(screen.queryByText('com_ui_tools_create_new')).not.toBeInTheDocument();
       expect(screen.queryAllByTestId('create-item')).toHaveLength(0);
     });

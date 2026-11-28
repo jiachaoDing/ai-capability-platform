@@ -10,7 +10,7 @@ type View = NonNullable<ItemFilter['view']>;
 
 interface MarketplaceCatalogProps {
   items: AgentItem[];
-  selectedIds: Set<string>;
+  selectedIds?: Set<string>;
   onToggle: (item: AgentItem) => void;
   onConfigure?: (item: AgentItem) => void;
   view?: View;
@@ -89,7 +89,7 @@ export default function MarketplaceCatalog({
         <li key={itemKey(item)}>
           <ToolCard
             item={item}
-            selected={selectedIds.has(itemKey(item))}
+            selected={selectedIds?.has(itemKey(item))}
             onToggle={onToggle}
             onConfigure={onConfigure}
             isFavorited={favoriteKeys?.has(itemKey(item)) ?? false}

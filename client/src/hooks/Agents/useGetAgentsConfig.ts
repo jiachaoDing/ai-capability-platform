@@ -7,13 +7,16 @@ interface UseGetAgentsConfigOptions {
   endpointsConfig?: TEndpointsConfig;
 }
 
-export default function useGetAgentsConfig(options?: UseGetAgentsConfigOptions): {
-  agentsConfig?: TAgentsEndpoint | null;
-  endpointsConfig?: TEndpointsConfig | null;
-} {
+export default function useGetAgentsConfig(options?: UseGetAgentsConfigOptions) {
   const { endpointsConfig: providedConfig } = options || {};
 
-  const { data: queriedConfig } = useGetEndpointsQuery({
+  const {
+    data: queriedConfig,
+    isFetching,
+    isLoading,
+    isError,
+    refetch,
+  } = useGetEndpointsQuery({
     enabled: !providedConfig,
   });
 
@@ -32,5 +35,5 @@ export default function useGetAgentsConfig(options?: UseGetAgentsConfigOptions):
     } as TAgentsEndpoint;
   }, [endpointsConfig]);
 
-  return { agentsConfig, endpointsConfig };
+  return { agentsConfig, endpointsConfig, isLoading: isLoading && isFetching, isError, refetch };
 }

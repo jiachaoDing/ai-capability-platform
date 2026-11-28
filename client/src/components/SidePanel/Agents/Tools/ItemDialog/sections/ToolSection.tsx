@@ -5,6 +5,7 @@ import { imageGenTools } from 'librechat-data-provider';
 import { Button, useToastContext } from '@librechat/client';
 import { useUpdateUserPluginsMutation } from 'librechat-data-provider/react-query';
 import type { TError, TPluginAction } from 'librechat-data-provider';
+import type { ReactNode } from 'react';
 import type { ToolItem } from '../../items/types';
 import type { AgentForm } from '~/common';
 import PluginAuthForm from '~/components/Plugins/Store/PluginAuthForm';
@@ -23,9 +24,38 @@ const isBackgroundEligibleTool = (toolId: string): boolean =>
   !imageGenTools.has(toolId) && toolId !== 'image_gen_oai' && toolId !== 'image_edit_oai';
 
 export default function ToolSection({ item }: Props) {
+  const { getValues, setValue } = useFormContext<AgentForm>();
+  const enableTool = () => {
+    const current = (getValues('tools') ?? []) as string[];
+    if (!current.includes(item.id)) {
+      setValue('tools', [...current, item.id], { shouldDirty: true });
+    }
+  };
+
+  return (
+    <ToolDetails item={item} onConfigured={enableTool}>
+      {isBackgroundEligibleTool(item.id) && (
+        <Background
+          toolIds={[item.id]}
+          switchId="tool-background"
+          labelKey="com_ui_tool_background"
+          infoKey="com_nav_info_tool_background"
+        />
+      )}
+    </ToolDetails>
+  );
+}
+
+export function ToolDetails({
+  item,
+  onConfigured,
+  children,
+}: Props & {
+  onConfigured?: () => void;
+  children?: ReactNode;
+}) {
   const localize = useLocalize();
   const { showToast } = useToastContext();
-  const { getValues, setValue } = useFormContext<AgentForm>();
   const updateUserPlugins = useUpdateUserPluginsMutation();
 
   const requiresAuth = pluginNeedsAuth(item.plugin);
@@ -35,18 +65,10 @@ export default function ToolSection({ item }: Props) {
   const showForm = requiresAuth && (!savedAuth || editing);
   const showConfigured = requiresAuth && savedAuth && !editing;
 
-  /** Add this tool's pluginKey to the agent's tools so it becomes usable. */
-  const enableTool = () => {
-    const current = (getValues('tools') ?? []) as string[];
-    if (!current.includes(item.id)) {
-      setValue('tools', [...current, item.id], { shouldDirty: true });
-    }
-  };
-
   const handleSubmit = (data: TPluginAction) => {
     const hasAuth = data.auth != null && Object.keys(data.auth).length > 0;
     if (!hasAuth) {
-      enableTool();
+      onConfigured?.();
       setSavedAuth(true);
       setEditing(false);
       return;
@@ -59,7 +81,7 @@ export default function ToolSection({ item }: Props) {
         });
       },
       onSuccess: () => {
-        enableTool();
+        onConfigured?.();
         setSavedAuth(true);
         setEditing(false);
         showToast({ message: localize('com_ui_tool_credentials_saved'), status: 'success' });
@@ -103,14 +125,7 @@ export default function ToolSection({ item }: Props) {
           onSubmit={handleSubmit}
         />
       )}
-      {isBackgroundEligibleTool(item.id) && (
-        <Background
-          toolIds={[item.id]}
-          switchId="tool-background"
-          labelKey="com_ui_tool_background"
-          infoKey="com_nav_info_tool_background"
-        />
-      )}
+      {children}
     </div>
   );
 }

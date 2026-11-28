@@ -3607,6 +3607,7 @@
   "com_ui_tools_kind_tools": "Tools",
   "com_ui_tools_marketplace": "Tool Library",
   "com_ui_tools_marketplace_description": "Browse and add tools, MCP servers, and actions to your agent.",
+  "com_ui_tools_marketplace_load_error": "Some tools could not be loaded.",
   "com_ui_tools_marketplace_search": "Search tools…",
   "com_ui_tools_mcp_deselect_all": "Deselect all",
   "com_ui_tools_mcp_no_tools": "This server has not exposed any tools yet.",

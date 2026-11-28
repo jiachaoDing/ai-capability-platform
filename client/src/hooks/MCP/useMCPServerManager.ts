@@ -119,7 +119,15 @@ export function useMCPServerManager({
   const mcpServersReady = useCatalogReady('mcpServers');
   const mcpEnabled = canUseMcp && mcpServersReady;
 
-  const { data: loadedServers, isLoading } = useMCPServersQuery({ enabled: mcpEnabled });
+  const {
+    data: loadedServers,
+    isLoading,
+    isFetching: isFetchingServers,
+    isError: isServersError,
+    refetch: refetchServers,
+  } = useMCPServersQuery({ enabled: mcpEnabled });
+  const serversLoading = mcpEnabled && isLoading && isFetchingServers;
+  const serversError = mcpEnabled && isServersError;
   const mcpToolsReady = useCatalogReady('mcpTools');
   const { data: discoveredMCPTools } = useMCPToolsQuery({
     enabled:
@@ -1080,6 +1088,9 @@ export function useMCPServerManager({
       selectableServers,
       availableMCPServersMap: loadedServers,
       isLoading,
+      serversLoading,
+      serversError,
+      refetchServers,
       connectionStatus,
       connectionViews,
       initializeServer,
@@ -1114,6 +1125,9 @@ export function useMCPServerManager({
       selectableServers,
       loadedServers,
       isLoading,
+      serversLoading,
+      serversError,
+      refetchServers,
       connectionStatus,
       connectionViews,
       initializeServer,

@@ -14,21 +14,33 @@ import { useLocalize, useSearchApiKeyForm } from '~/hooks';
 import ApiKeyDialog from './ApiKeyDialog';
 import { cn } from '~/utils';
 
-export default function Action({
-  authTypes = [],
-  isToolAuthenticated = false,
-  searchProvider,
-  scraperProvider,
-  rerankerType,
-}: {
+interface Props {
   authTypes?: [string, AuthType][];
   isToolAuthenticated?: boolean;
   searchProvider?: SearchProviders;
   scraperProvider?: ScraperProviders;
   rerankerType?: RerankerTypes;
-}) {
-  const localize = useLocalize();
+}
+
+export default function Action(props: Props) {
   const { setValue } = useFormContext<AgentForm>();
+  return (
+    <SearchCredentials
+      {...props}
+      onChange={(enabled) => setValue(AgentCapabilities.web_search, enabled, { shouldDirty: true })}
+    />
+  );
+}
+
+export function SearchCredentials({
+  authTypes = [],
+  isToolAuthenticated = false,
+  searchProvider,
+  scraperProvider,
+  rerankerType,
+  onChange,
+}: Props & { onChange?: (enabled: boolean) => void }) {
+  const localize = useLocalize();
   const apiKeyButtonRef = useRef<HTMLButtonElement>(null);
   const {
     onSubmit,
@@ -38,11 +50,11 @@ export default function Action({
     methods: keyFormMethods,
   } = useSearchApiKeyForm({
     onSubmit: () => {
-      setValue(AgentCapabilities.web_search, true, { shouldDirty: true });
+      onChange?.(true);
       setTimeout(() => apiKeyButtonRef.current?.focus(), 100);
     },
     onRevoke: () => {
-      setValue(AgentCapabilities.web_search, false, { shouldDirty: true });
+      onChange?.(false);
       setTimeout(() => apiKeyButtonRef.current?.focus(), 100);
     },
   });

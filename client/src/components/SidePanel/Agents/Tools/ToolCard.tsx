@@ -10,7 +10,7 @@ import { cn } from '~/utils';
 
 interface ToolCardProps {
   item: AgentItem;
-  selected: boolean;
+  selected?: boolean;
   onToggle: (item: AgentItem) => void;
   onConfigure?: (item: AgentItem) => void;
   isFavorited?: boolean;
@@ -125,6 +125,7 @@ function ToolCardImpl({
         type="button"
         onClick={() => onToggle(item)}
         aria-pressed={selected}
+        aria-haspopup={selected == null ? 'dialog' : undefined}
         className={cn(
           'touch:pb-9 flex h-full w-full cursor-pointer flex-col gap-2 rounded-2xl p-4 text-start',
           'focus-visible:ring-ring-primary focus:outline-hidden focus-visible:ring-2',

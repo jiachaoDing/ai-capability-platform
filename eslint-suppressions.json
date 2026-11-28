@@ -821,6 +821,11 @@
       "count": 3
     }
   },
+  "client/src/components/SidePanel/Agents/Tools/Marketplace.tsx": {
+    "shadcn/no-restyle": {
+      "count": 1
+    }
+  },
   "client/src/components/SidePanel/Agents/Tools/MarketplaceSidebar.tsx": {
     "shadcn/no-restyle": {
       "count": 2
@@ -843,7 +848,7 @@
   },
   "client/src/components/SidePanel/Agents/Tools/ToolsMarketplaceDialog.tsx": {
     "shadcn/no-restyle": {
-      "count": 5
+      "count": 4
     }
   },
   "client/src/components/SidePanel/Agents/UploadDropzone.tsx": {

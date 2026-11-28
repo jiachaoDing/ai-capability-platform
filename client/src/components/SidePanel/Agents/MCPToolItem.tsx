@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Button } from '@librechat/client';
 import { Check, Clock, Code2, Captions, Info, Zap } from 'lucide-react';
 import type { AgentToolType, AgentToolApprovalMode } from 'librechat-data-provider';
+import type { ReactNode } from 'react';
 import ApprovalOption from './ApprovalOption';
 import OptionToggle from './OptionToggle';
 import { useLocalize } from '~/hooks';
@@ -61,14 +62,10 @@ export default function MCPToolItem({
   onApprovalModeChange,
 }: MCPToolItemProps) {
   const localize = useLocalize();
-  const [expanded, setExpanded] = useState(false);
-
-  const description = tool.metadata.description?.trim();
-  const detailsId = `mcp-tool-details-${tool.tool_id}`;
-
   return (
-    <div className="overflow-hidden rounded-lg">
-      <div className="hover:bg-surface-secondary flex items-center gap-1 rounded-lg pe-1 transition-colors">
+    <MCPToolDetails
+      tool={tool}
+      selection={
         <button
           type="button"
           onClick={onToggleSelect}
@@ -92,7 +89,9 @@ export default function MCPToolItem({
             {tool.metadata.name}
           </span>
         </button>
-        <div className="flex shrink-0 items-center gap-0.5">
+      }
+      options={
+        <>
           {deferredToolsEnabled && (
             <OptionToggle
               icon={Clock}
@@ -151,6 +150,36 @@ export default function MCPToolItem({
               disabled={!approvalsEnabled}
             />
           )}
+        </>
+      }
+    />
+  );
+}
+
+export function MCPToolDetails({
+  tool,
+  selection,
+  options,
+}: {
+  tool: AgentToolType;
+  selection?: ReactNode;
+  options?: ReactNode;
+}) {
+  const localize = useLocalize();
+  const [expanded, setExpanded] = useState(false);
+  const description = tool.metadata.description?.trim();
+  const detailsId = useId();
+
+  return (
+    <div className="overflow-hidden rounded-lg">
+      <div className="hover:bg-surface-secondary flex items-center gap-1 rounded-lg pe-1 transition-colors">
+        {selection ?? (
+          <span className="text-text-primary min-w-0 flex-1 truncate p-2 text-sm">
+            {tool.metadata.name}
+          </span>
+        )}
+        <div className="flex shrink-0 items-center gap-0.5">
+          {options}
           <Button
             variant="quiet"
             size="icon"

@@ -5,7 +5,7 @@ import type { TPlugin } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import type { ToolItem } from '../../items/types';
 import type { AgentForm } from '~/common';
-import ToolSection from '../sections/ToolSection';
+import ToolSection, { ToolDetails } from '../sections/ToolSection';
 
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
@@ -45,6 +45,12 @@ function renderSection(item: ToolItem) {
 }
 
 describe('ToolSection background switch', () => {
+  test('shows the standalone description without an agent form or background switch', () => {
+    render(<ToolDetails item={toolItem('wolfram')} />);
+    expect(screen.getByText('A tool')).toBeInTheDocument();
+    expect(screen.queryByTestId('tool-background')).not.toBeInTheDocument();
+  });
+
   test('renders the switch for a background-eligible plugin tool', () => {
     renderSection(toolItem('wolfram'));
     expect(screen.getByTestId('tool-background')).toBeInTheDocument();

@@ -3,14 +3,15 @@ import { Bot, Layers } from 'lucide-react';
 import { Radio, ChoiceCards } from '@librechat/client';
 import { useFormContext, useWatch } from 'react-hook-form';
 import { Tools, MemoryScope, ArtifactModes, AgentCapabilities } from 'librechat-data-provider';
+import type { ReactNode } from 'react';
 import type { TranslationKeys } from '~/hooks/useLocalize';
 import type { AgentForm, ExtendedFile } from '~/common';
 import type { BuiltinId } from '../../items/types';
+import SearchAction, { SearchCredentials } from '../../../Search/Action';
 import OrchestrationHub from '../../../Advanced/OrchestrationHub';
 import { useVerifyAgentToolAuth } from '~/data-provider';
 import CodeBackground from '../../../Code/Background';
 import CodeSettings from '../../../Code/Settings';
-import SearchAction from '../../../Search/Action';
 import FileContext from '../../../FileContext';
 import FileSearch from '../../../FileSearch';
 import CodeFiles from '../../../Code/Files';
@@ -137,10 +138,11 @@ function MemoryConfig({ value, onChange }: MemoryConfigProps) {
   );
 }
 
-function WebSearchConfig() {
+function WebSearchConfig({ agent }: { agent?: boolean }) {
   const { data } = useVerifyAgentToolAuth({ toolId: Tools.web_search }, { retry: 1 });
+  const Credentials = agent ? SearchAction : SearchCredentials;
   return (
-    <SearchAction
+    <Credentials
       authTypes={data?.authTypes}
       isToolAuthenticated={data?.authenticated}
       searchProvider={data?.searchProvider}
@@ -158,7 +160,6 @@ export default function BuiltinSection({
   codeFiles,
   description,
 }: Props) {
-  const localize = useLocalize();
   const { control, setValue } = useFormContext<AgentForm>();
 
   const artifactsValue = (useWatch({ control, name: AgentCapabilities.artifacts }) ?? '') as string;
@@ -177,7 +178,7 @@ export default function BuiltinSection({
       </div>
     );
   } else if (builtinId === 'web_search') {
-    body = <WebSearchConfig />;
+    body = <WebSearchConfig agent />;
   } else if (builtinId === 'file_search') {
     body = <FileSearch agent_id={agentId} files={knowledgeFiles} showHeader={false} />;
   } else if (builtinId === 'artifacts') {
@@ -198,17 +199,32 @@ export default function BuiltinSection({
     );
   }
 
-  const localizedDescription =
-    description && builtinId !== 'subagents' && builtinId !== 'handoffs'
-      ? localize(description as TranslationKeys)
-      : '';
+  return (
+    <BuiltinDetails
+      builtinId={builtinId}
+      description={builtinId === 'subagents' || builtinId === 'handoffs' ? undefined : description}
+    >
+      {body}
+    </BuiltinDetails>
+  );
+}
 
+export function BuiltinDetails({
+  builtinId,
+  description,
+  children,
+}: Pick<Props, 'builtinId' | 'description'> & {
+  children?: ReactNode;
+}) {
+  const localize = useLocalize();
   return (
     <div className="flex flex-col gap-5">
-      {localizedDescription && (
-        <p className="text-text-secondary text-sm leading-relaxed">{localizedDescription}</p>
+      {description && (
+        <p className="text-text-secondary text-sm leading-relaxed">
+          {localize(description as TranslationKeys)}
+        </p>
       )}
-      {body}
+      {children ?? (builtinId === 'web_search' && <WebSearchConfig />)}
     </div>
   );
 }

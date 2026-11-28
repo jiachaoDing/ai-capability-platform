@@ -1,12 +1,11 @@
 import { useState, useMemo } from 'react';
 import * as Ariakit from '@ariakit/react/menu';
 import { Button, DropdownPopup } from '@librechat/client';
-import { Permissions, PermissionTypes, AgentCapabilities } from 'librechat-data-provider';
+import { Permissions, PermissionTypes } from 'librechat-data-provider';
 import { LayoutGrid, ListFilter, Wrench, Server, Workflow, Star, User, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { AgentItemKind, ItemFilter } from './items/types';
 import { useLocalize, useHasAccess } from '~/hooks';
-import { useAgentPanelContext } from '~/Providers';
 import { cn } from '~/utils';
 
 type View = NonNullable<ItemFilter['view']>;
@@ -19,6 +18,7 @@ interface MarketplaceSidebarProps {
   onSelectKind: (kind: Kind) => void;
   counts: Record<AgentItemKind, number>;
   totalCount: number;
+  canCreateAction?: boolean;
   onCreateNew?: (kind: 'mcp' | 'action') => void;
 }
 
@@ -113,18 +113,12 @@ function useMarketplaceNav({
   return { kindEntries, viewEntries };
 }
 
-function useCreateItems(onCreateNew?: (kind: 'mcp' | 'action') => void) {
+function useCreateItems({ onCreateNew, canCreateAction }: MarketplaceSidebarProps) {
   const localize = useLocalize();
-  const { agentsConfig } = useAgentPanelContext();
   const hasMcpCreateAccess = useHasAccess({
     permissionType: PermissionTypes.MCP_SERVERS,
     permission: Permissions.CREATE,
   });
-  const actionsEnabled = useMemo(
-    () => agentsConfig?.capabilities?.includes(AgentCapabilities.actions) ?? false,
-    [agentsConfig],
-  );
-
   return useMemo(() => {
     const items: Array<{ label: string; icon: ReactNode; onClick: () => void }> = [];
     if (hasMcpCreateAccess) {
@@ -134,7 +128,7 @@ function useCreateItems(onCreateNew?: (kind: 'mcp' | 'action') => void) {
         onClick: () => onCreateNew?.('mcp'),
       });
     }
-    if (actionsEnabled) {
+    if (canCreateAction) {
       items.push({
         label: localize('com_ui_tools_kind_actions'),
         icon: <Workflow className="size-4" aria-hidden="true" />,
@@ -142,7 +136,7 @@ function useCreateItems(onCreateNew?: (kind: 'mcp' | 'action') => void) {
       });
     }
     return items;
-  }, [localize, onCreateNew, hasMcpCreateAccess, actionsEnabled]);
+  }, [localize, onCreateNew, hasMcpCreateAccess, canCreateAction]);
 }
 
 function SidebarItem({ icon, label, active, onClick, count }: SidebarEntry) {
@@ -197,7 +191,7 @@ export default function MarketplaceSidebar(props: MarketplaceSidebarProps) {
   const localize = useLocalize();
   const [createOpen, setCreateOpen] = useState(false);
   const { kindEntries, viewEntries } = useMarketplaceNav(props);
-  const createItems = useCreateItems(props.onCreateNew);
+  const createItems = useCreateItems(props);
 
   return (
     <aside className="border-border-light bg-surface-primary-alt flex w-[min(14rem,35%)] shrink-0 flex-col gap-0.5 border-e p-3">
@@ -252,7 +246,7 @@ export function MarketplaceFilterBar(props: MarketplaceSidebarProps) {
   const localize = useLocalize();
   const [createOpen, setCreateOpen] = useState(false);
   const { kindEntries, viewEntries } = useMarketplaceNav(props);
-  const createItems = useCreateItems(props.onCreateNew);
+  const createItems = useCreateItems(props);
 
   return (
     /* The scrollbar hides only where a finger can drag the row instead. A narrow
