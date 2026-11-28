@@ -767,6 +767,7 @@ export function redactServerSecrets(
     initDuration: config.initDuration,
     updatedAt: config.updatedAt,
     dbId: config.dbId,
+    author: config.dbId && isUserSourced(config) ? config.author : undefined,
     /** Trust tier (yaml/config/user) — safe to expose; used by the UI for display purposes. */
     source: config.source,
     consumeOnly: config.consumeOnly,

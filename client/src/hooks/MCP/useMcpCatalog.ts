@@ -75,6 +75,7 @@ export function useMcpCatalog(observeToolAuthorization: boolean) {
 
         serversMap.set(serverName, {
           serverName,
+          author: serverConfig?.author,
           tools,
           isConfigured: configuredServers.has(serverName),
           isConnected: serverStatus?.connectionState === 'connected',
@@ -116,6 +117,7 @@ export function useMcpCatalog(observeToolAuthorization: boolean) {
         metadata,
         isConfigured: true,
         serverName: mcpServerName,
+        author: serverConfig?.author,
         isConnected: serverStatus?.connectionState === 'connected',
         isReadyForAgent: isMCPServerReadyForAgent(
           serverStatus,

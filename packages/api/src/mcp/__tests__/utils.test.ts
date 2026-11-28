@@ -262,6 +262,20 @@ describe('buildOAuthToolCallName', () => {
 });
 
 describe('redactServerSecrets', () => {
+  it('preserves the creator only for DB-backed servers', () => {
+    const config: ParsedServerConfig = {
+      type: 'sse',
+      url: 'https://example.com/mcp',
+      source: 'user',
+      dbId: 'server-id',
+      author: 'creator-id',
+    };
+
+    expect(redactServerSecrets(config)).toMatchObject({ author: 'creator-id' });
+    expect(redactServerSecrets({ ...config, source: 'yaml' })).not.toHaveProperty('author');
+    expect(redactServerSecrets({ ...config, dbId: undefined })).not.toHaveProperty('author');
+  });
+
   it('should strip apiKey.key from admin-sourced keys', () => {
     const config: ParsedServerConfig = {
       type: 'sse',

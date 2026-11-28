@@ -154,6 +154,7 @@ interface CatalogOptions {
   skills?: TSkillSummary[];
   skillsPermission?: boolean;
   agentActions?: Action[];
+  currentUserId?: string;
 }
 
 export function useToolCatalog({
@@ -163,6 +164,7 @@ export function useToolCatalog({
   skills = NO_SKILLS,
   skillsPermission = false,
   agentActions = NO_ACTIONS,
+  currentUserId,
 }: CatalogOptions): AgentItem[] {
   const hasMcpAccess = useHasAccess({
     permissionType: PermissionTypes.MCP_SERVERS,
@@ -192,6 +194,7 @@ export function useToolCatalog({
         mcpServersMap,
         skills,
         actions: agentActions,
+        currentUserId,
         permissions: {
           mcp: hasMcpAccess,
           skills: skillsPermission,
@@ -209,6 +212,7 @@ export function useToolCatalog({
       mcpServersMap,
       skills,
       agentActions,
+      currentUserId,
       hasMcpAccess,
       hasWebSearchAccess,
       hasRunCodeAccess,

@@ -41,6 +41,8 @@ export type MCPServerUpdateParams = {
  */
 export type MCPServerDBObjectResponse = {
   dbId?: string;
+  /** Creator of a DB-backed MCP server. */
+  author?: string;
   serverName: string;
   /** Inspection/configuration revision of this server definition. */
   updatedAt?: number;

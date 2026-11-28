@@ -36,9 +36,8 @@ export interface BuildCatalogInputs {
     fileSearch: boolean;
   };
   /**
-   * Id of the signed-in user. When provided, skills authored by this user are
-   * flagged `ownedByUser` so the "Made by you" view can surface them. Optional
-   * to keep existing callers working; absent means no item is owned.
+   * Id of the signed-in user, used to flag their authored skills and MCP servers
+   * for the "Made by you" view. Absent means no item is marked as owned.
    */
   currentUserId?: string;
   /**
@@ -204,6 +203,7 @@ export function buildCatalog(inputs: BuildCatalogInputs): AgentItem[] {
         description: server.metadata?.description ?? '',
         iconKey: 'mcp',
         server,
+        ownedByUser: inputs.currentUserId != null && server.author === inputs.currentUserId,
         toolCount: server.tools?.length ?? 0,
         status: server.isConfigured === false ? 'needs_setup' : undefined,
       });

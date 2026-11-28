@@ -150,6 +150,7 @@ export type AgentPanelProps = {
 
 export interface MCPServerInfo {
   serverName: string;
+  author?: string;
   tools: t.AgentToolType[];
   isConfigured: boolean;
   isConnected: boolean;

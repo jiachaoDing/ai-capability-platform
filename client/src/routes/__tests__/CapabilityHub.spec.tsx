@@ -1,6 +1,22 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { dataService, QueryKeys } from 'librechat-data-provider';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import type { MCPServersListResponse } from 'librechat-data-provider';
 import type { ReactNode } from 'react';
 import type { AgentItem } from '~/components/SidePanel/Agents/Tools/items/types';
+import {
+  useCreateMCPServerMutation,
+  useDeleteMCPServerMutation,
+  useUpdateMCPServerMutation,
+} from '~/data-provider/MCP/mutations';
 import CapabilityHub from '../CapabilityHub';
 
 const mockRetry = jest.fn();
@@ -8,15 +24,25 @@ const mockToggleFavorite = jest.fn();
 let mockLoading = false;
 let mockError = false;
 let mockDesktop = true;
-const mockServers = new Map(
-  [
-    ['weather', 'Weather MCP'],
-    ['calendar', 'Calendar MCP'],
-  ].map(([serverName, name]) => [
-    serverName,
-    { serverName, metadata: { name }, tools: [], isConfigured: true },
-  ]),
-);
+const config = { type: 'streamable-http', url: 'https://mcp.example.test' } as const;
+const mockServers: MCPServersListResponse = {
+  weather: { ...config, serverName: 'weather', title: 'Weather MCP', author: 'user', dbId: 'one' },
+  calendar: { ...config, serverName: 'calendar', title: 'Calendar MCP', source: 'yaml' },
+};
+const mockTools = { servers: { weather: { tools: [] } } };
+
+jest.mock('librechat-data-provider', () => {
+  const actual = jest.requireActual('librechat-data-provider');
+  return {
+    ...actual,
+    dataService: {
+      ...actual.dataService,
+      createMCPServer: jest.fn(),
+      updateMCPServer: jest.fn(),
+      deleteMCPServer: jest.fn(),
+    },
+  };
+});
 
 jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
@@ -43,11 +69,24 @@ jest.mock('~/data-provider', () => ({
     refetch: mockRetry,
   }),
   useVerifyAgentToolAuth: () => ({}),
+  useMCPToolsQuery: () => ({ data: mockTools }),
 }));
 
-jest.mock('~/hooks/MCP/useMcpCatalog', () => ({
-  useMcpCatalog: () => ({ mcpServersMap: mockServers, mcpToolsLoading: false }),
-}));
+jest.mock('~/hooks/MCP/useMCPServerManager', () => {
+  const { useQuery } =
+    jest.requireActual<typeof import('@tanstack/react-query')>('@tanstack/react-query');
+  const { QueryKeys } = jest.requireActual('librechat-data-provider');
+  return {
+    useMCPServerManager: () => {
+      const { data } = useQuery<MCPServersListResponse>([QueryKeys.mcpServers], { enabled: false });
+      return { availableMCPServers: Object.values(data ?? {}), availableMCPServersMap: data };
+    },
+  };
+});
+
+jest.mock('~/hooks/MCP/useMCPRefresh', () => ({ useMCPRefresh: jest.fn() }));
+jest.mock('~/hooks/useCatalogWarmup', () => ({ useCatalogReady: () => true }));
+jest.mock('~/hooks/useLocalize', () => () => (key: string) => key);
 
 jest.mock('@ariakit/react/menu', () => ({
   MenuButton: ({ render }: { render: ReactNode }) => render,
@@ -86,6 +125,15 @@ jest.mock('~/components/SidePanel/Agents/Tools/ItemDialog/AddMcpServerDialog', (
     open ? <div role="dialog" aria-label="Create MCP" /> : null,
 }));
 
+function hub(servers = mockServers) {
+  const query = new QueryClient();
+  query.setQueryData([QueryKeys.mcpServers], servers);
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={query}>{children}</QueryClientProvider>
+  );
+  return { ...render(<CapabilityHub />, { wrapper }), wrapper };
+}
+
 describe('Capability Hub', () => {
   beforeEach(() => {
     mockLoading = false;
@@ -96,7 +144,7 @@ describe('Capability Hub', () => {
 
   test.each([true, false])('only shows and counts Hub kinds (desktop: %s)', (desktop) => {
     mockDesktop = desktop;
-    render(<CapabilityHub />);
+    hub();
     expect(screen.queryByText('com_ui_tools_kind_official')).not.toBeInTheDocument();
     expect(screen.queryByText('com_ui_tools_kind_tools')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'com_ui_all_proper 2' })).toHaveAttribute(
@@ -115,7 +163,7 @@ describe('Capability Hub', () => {
   });
 
   test('filters and opens details from the page without selecting an agent tool', () => {
-    render(<CapabilityHub />);
+    hub();
     const page = screen.getByRole('main');
     expect(
       within(page).getByRole('heading', { name: 'com_ui_capability_hub' }),
@@ -135,19 +183,78 @@ describe('Capability Hub', () => {
     expect(search).toHaveValue('weather');
   });
 
-  test('keeps Favorites and Made by you scoped to the Hub catalog', () => {
-    render(<CapabilityHub />);
+  test('keeps Favorites scoped to the Hub catalog', () => {
+    hub();
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_tools_view_favorites' }));
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
     expect(screen.getByRole('button', { name: /Weather MCP/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_unfavorite' }));
     expect(mockToggleFavorite).toHaveBeenCalledWith(expect.objectContaining({ id: 'weather' }));
+  });
+
+  test('shows only authored MCPs in Made by you and updates on create, edit, and delete', async () => {
+    const shared = {
+      ...config,
+      serverName: 'shared',
+      title: 'Shared MCP',
+      author: 'other-user',
+      dbId: 'two',
+    };
+    const { wrapper } = hub({ ...mockServers, shared });
+    expect(screen.getByRole('button', { name: /Shared MCP/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Calendar MCP/ })).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_tools_view_made_by_you' }));
-    expect(screen.getByText('com_ui_tools_view_mine_empty')).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /Weather MCP/ })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Shared MCP|Calendar MCP/ }),
+    ).not.toBeInTheDocument();
+
+    const { result } = renderHook(
+      () => ({
+        create: useCreateMCPServerMutation(),
+        update: useUpdateMCPServerMutation(),
+        remove: useDeleteMCPServerMutation(),
+      }),
+      { wrapper },
+    );
+    const created = {
+      ...config,
+      serverName: 'new',
+      title: 'New MCP',
+      author: 'user',
+      dbId: 'three',
+    };
+    jest.mocked(dataService.createMCPServer).mockResolvedValue(created);
+    await act(async () => {
+      await result.current.create.mutateAsync({ config: { ...config, title: created.title } });
+    });
+    expect(await screen.findByRole('button', { name: /New MCP/ })).toBeInTheDocument();
+
+    const updated = { ...created, title: 'Renamed MCP' };
+    jest.mocked(dataService.updateMCPServer).mockResolvedValue(updated);
+    await act(async () => {
+      await result.current.update.mutateAsync({
+        serverName: created.serverName,
+        data: { config: { ...config, title: updated.title } },
+      });
+    });
+    expect(await screen.findByRole('button', { name: /Renamed MCP/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /New MCP/ })).not.toBeInTheDocument();
+
+    jest.mocked(dataService.deleteMCPServer).mockResolvedValue({ success: true });
+    await act(async () => {
+      await result.current.remove.mutateAsync(created.serverName);
+      await result.current.remove.mutateAsync('weather');
+    });
+    await waitFor(() =>
+      expect(screen.getByText('com_ui_tools_view_mine_empty')).toBeInTheDocument(),
+    );
   });
 
   test('offers MCP creation but no action tied to an Agent', () => {
-    render(<CapabilityHub />);
+    hub();
     const options = within(screen.getByLabelText('creation options'));
     expect(
       options.queryByRole('button', { name: 'com_ui_tools_kind_actions' }),
@@ -158,7 +265,7 @@ describe('Capability Hub', () => {
 
   test('reports loading and retries a failed catalog source', () => {
     mockLoading = true;
-    const { rerender } = render(<CapabilityHub />);
+    const { rerender } = hub();
     expect(screen.getByRole('status')).toHaveTextContent('com_ui_loading');
     mockLoading = false;
     mockError = true;

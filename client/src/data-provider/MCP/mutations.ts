@@ -85,14 +85,13 @@ export const useUpdateMCPServerMutation = (options?: {
         const listRes = queryClient.getQueryData<t.MCPServersListResponse>([QueryKeys.mcpServers]);
         if (listRes) {
           const oldServer = listRes[variables.serverName];
-          listRes[variables.serverName] = {
-            ...updatedServer,
-            dbId: updatedServer.dbId ?? oldServer?.dbId,
-            consumeOnly: updatedServer.consumeOnly ?? oldServer?.consumeOnly,
-          };
-
           queryClient.setQueryData<t.MCPServersListResponse>([QueryKeys.mcpServers], {
             ...listRes,
+            [variables.serverName]: {
+              ...updatedServer,
+              dbId: updatedServer.dbId ?? oldServer?.dbId,
+              consumeOnly: updatedServer.consumeOnly ?? oldServer?.consumeOnly,
+            },
           });
         }
 
