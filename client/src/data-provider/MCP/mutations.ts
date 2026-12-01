@@ -29,6 +29,7 @@ export const useCreateMCPServerMutation = (options?: {
       }
 
       queryClient.invalidateQueries([QueryKeys.mcpServers]);
+      void queryClient.invalidateQueries([QueryKeys.mcpPublicationCatalog]);
       queryClient.invalidateQueries([QueryKeys.mcpTools]);
       queryClient.invalidateQueries([QueryKeys.mcpAuthValues]);
       queryClient.invalidateQueries([QueryKeys.mcpConnectionStatus]);
@@ -133,6 +134,7 @@ export const useDeleteMCPServerMutation = (options?: {
 
       // Invalidate list query to ensure consistency
       queryClient.invalidateQueries([QueryKeys.mcpServers]);
+      void queryClient.invalidateQueries([QueryKeys.mcpPublicationCatalog]);
       queryClient.invalidateQueries([QueryKeys.mcpTools]);
       queryClient.invalidateQueries([QueryKeys.mcpAuthValues]);
       queryClient.invalidateQueries([QueryKeys.mcpConnectionStatus]);

@@ -2,7 +2,17 @@ import { useState, useMemo } from 'react';
 import * as Ariakit from '@ariakit/react/menu';
 import { Button, DropdownPopup } from '@librechat/client';
 import { Permissions, PermissionTypes } from 'librechat-data-provider';
-import { LayoutGrid, ListFilter, Wrench, Server, Workflow, Star, User, Plus } from 'lucide-react';
+import {
+  LayoutGrid,
+  ListFilter,
+  Wrench,
+  Server,
+  Workflow,
+  Star,
+  User,
+  Plus,
+  ClipboardCheck,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { AgentItemKind, ItemFilter } from './items/types';
 import { useLocalize, useHasAccess } from '~/hooks';
@@ -21,6 +31,7 @@ interface MarketplaceSidebarProps {
   totalCount: number;
   canCreateAction?: boolean;
   onCreateNew?: (kind: 'mcp' | 'action') => void;
+  review?: { active: boolean; count?: number; onClick: () => void };
 }
 
 interface SidebarEntry {
@@ -194,11 +205,24 @@ function SidebarChip({ icon, label, active, onClick, count }: SidebarEntry) {
   );
 }
 
+function useReviewEntry(review: MarketplaceSidebarProps['review']): SidebarEntry | undefined {
+  const localize = useLocalize();
+  return (
+    review && {
+      id: 'review',
+      icon: <ClipboardCheck className="size-4" aria-hidden="true" />,
+      label: localize('com_ui_mcp_review'),
+      ...review,
+    }
+  );
+}
+
 export default function MarketplaceSidebar(props: MarketplaceSidebarProps) {
   const localize = useLocalize();
   const [createOpen, setCreateOpen] = useState(false);
   const { kindEntries, viewEntries } = useMarketplaceNav(props);
   const createItems = useCreateItems(props);
+  const review = useReviewEntry(props.review);
 
   return (
     <aside className="border-border-light bg-surface-primary-alt flex w-[min(14rem,35%)] shrink-0 flex-col gap-0.5 border-e p-3">
@@ -235,14 +259,23 @@ export default function MarketplaceSidebar(props: MarketplaceSidebarProps) {
       )}
 
       {kindEntries.map((entry) => (
-        <SidebarItem key={entry.id} {...entry} />
+        <SidebarItem key={entry.id} {...entry} active={!review?.active && entry.active} />
       ))}
 
       <div className="bg-border-light mx-2 my-3 h-px" />
 
       {viewEntries.map((entry) => (
-        <SidebarItem key={entry.id} {...entry} />
+        <SidebarItem key={entry.id} {...entry} active={!review?.active && entry.active} />
       ))}
+      {review && (
+        <>
+          <div className="bg-border-light mx-2 my-3 h-px" />
+          <h3 className="text-text-secondary px-2.5 py-1 text-xs">
+            {localize('com_ui_mcp_review_administration')}
+          </h3>
+          <SidebarItem {...review} />
+        </>
+      )}
     </aside>
   );
 }
@@ -254,6 +287,7 @@ export function MarketplaceFilterBar(props: MarketplaceSidebarProps) {
   const [createOpen, setCreateOpen] = useState(false);
   const { kindEntries, viewEntries } = useMarketplaceNav(props);
   const createItems = useCreateItems(props);
+  const review = useReviewEntry(props.review);
 
   return (
     /* The scrollbar hides only where a finger can drag the row instead. A narrow
@@ -261,7 +295,10 @@ export function MarketplaceFilterBar(props: MarketplaceSidebarProps) {
        than this row, so the bar is the only way to reach the trailing views. */
     <div
       role="group"
-      className="border-border-light touch:[scrollbar-width:none] touch:[&::-webkit-scrollbar]:hidden flex shrink-0 items-center gap-1.5 overflow-x-auto border-b px-4 pb-2.5"
+      className={cn(
+        'border-border-light touch:[scrollbar-width:none] touch:[&::-webkit-scrollbar]:hidden flex shrink-0 items-center gap-1.5 overflow-x-auto border-b px-4 pb-2.5',
+        review?.active && 'pt-2.5',
+      )}
       aria-label={localize('com_ui_tools_marketplace')}
     >
       {createItems.length > 0 && (
@@ -291,12 +328,13 @@ export function MarketplaceFilterBar(props: MarketplaceSidebarProps) {
         />
       )}
       {kindEntries.map((entry) => (
-        <SidebarChip key={entry.id} {...entry} />
+        <SidebarChip key={entry.id} {...entry} active={!review?.active && entry.active} />
       ))}
       <span className="bg-border-light h-4 w-px shrink-0" aria-hidden="true" />
       {viewEntries.map((entry) => (
-        <SidebarChip key={entry.id} {...entry} />
+        <SidebarChip key={entry.id} {...entry} active={!review?.active && entry.active} />
       ))}
+      {review && <SidebarChip {...review} />}
     </div>
   );
 }

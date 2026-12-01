@@ -133,6 +133,13 @@ for (const mode of ['proxy', 'direct'] as const) {
           credential: true,
         },
         {
+          path: '/api/mcp/publications/review/test-application',
+          method: 'POST',
+          requestBody: JSON.stringify({ status: 'rejected', reason: secret }),
+          responseBody: JSON.stringify({ config: { headers: { 'X-Private': secret } } }),
+          credential: true,
+        },
+        {
           path: '/api/admin/config/user/test-user',
           method: 'PUT',
           requestBody: JSON.stringify({

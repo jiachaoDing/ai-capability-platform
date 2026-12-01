@@ -16,7 +16,12 @@ import type {
   TextContent,
   Tool,
 } from '@modelcontextprotocol/sdk/types.js';
-import type { SearchResultData, UIResource, TMCPAppOperationLimits } from 'librechat-data-provider';
+import type {
+  SearchResultData,
+  UIResource,
+  TMCPAppOperationLimits,
+  MCPServerSource,
+} from 'librechat-data-provider';
 import type { TokenMethods, IUser } from '@librechat/data-schemas';
 import type { LCTool } from '@librechat/agents';
 import type {
@@ -171,18 +176,7 @@ export type ImageFormatter = (item: ImageContent) => FormattedContent;
 
 export type FormattedToolResponse = FormattedContentResult;
 
-/**
- * Origin of an MCP server definition.
- * - `'yaml'`   — operator-defined in librechat.yaml, full trust, boot-time init
- * - `'config'` — admin-defined via Config override, full trust, lazy init
- * - `'user'`   — user-provided via UI, sandboxed (restricted placeholder resolution)
- * - `'plugin'` — contributed by an Agent Plugins package, no placeholder resolution
- *
- * This tag is load-bearing, not descriptive: `processMCPEnv` reads it to decide
- * which placeholders may resolve. Code that stores a config must carry the tag
- * through rather than re-deriving it from the storage tier.
- */
-export type MCPServerSource = 'yaml' | 'config' | 'user' | 'plugin';
+export type { MCPServerSource } from 'librechat-data-provider';
 
 export type ParsedServerConfig = MCPOptions & {
   url?: string;

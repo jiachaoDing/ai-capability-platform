@@ -98,6 +98,9 @@ export enum QueryKeys {
   mcpServers = 'mcpServers',
   mcpServer = 'mcpServer',
   mcpPublication = 'mcpPublication',
+  mcpPublicationCatalog = 'mcpPublicationCatalog',
+  mcpReviews = 'mcpReviews',
+  mcpReview = 'mcpReview',
   /* Active Jobs */
   activeJobs = 'activeJobs',
   /** A running chat's sidebar row, for chats no loaded conversation list holds. */
@@ -154,6 +157,7 @@ export const DynamicQueryKeys = {
 export enum MutationKeys {
   submitMCPPublication = 'submitMCPPublication',
   withdrawMCPPublication = 'withdrawMCPPublication',
+  reviewMCPPublication = 'reviewMCPPublication',
   slackApps = 'slackApps',
   slackWorkspaces = 'slackWorkspaces',
   agentChannelWorkspaceRoutes = 'agentChannelWorkspaceRoutes',

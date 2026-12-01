@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { OGDialog, OGDialogContent } from '@librechat/client';
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import type { McpCatalog } from './sections/McpSection';
 import type { AgentItem } from '../items/types';
 import { AgentPickerPortalContext } from '../../Advanced/AgentList';
@@ -14,9 +14,19 @@ interface Props {
   trigger?: RefObject<HTMLElement>;
 }
 
-type Context = { agentId: string; mcp?: never } | { mcp: McpCatalog; agentId?: never };
+type Context =
+  | { agentId: string; mcp?: never; renderBody?: never }
+  | { mcp: McpCatalog; agentId?: never; renderBody?: never }
+  | { renderBody: () => ReactNode; mcp?: never; agentId?: never };
 
-export default function ItemDialog({ item, agentId, mcp, onClose, trigger }: Props & Context) {
+export default function ItemDialog({
+  item,
+  agentId,
+  mcp,
+  renderBody,
+  onClose,
+  trigger,
+}: Props & Context) {
   const [portalElement, setPortalElement] = useState<HTMLDivElement | null>(null);
   const isOrchestration =
     agentId != null &&
@@ -35,6 +45,14 @@ export default function ItemDialog({ item, agentId, mcp, onClose, trigger }: Pro
     event.preventDefault();
     contentRef.current?.focus();
   };
+  let body: ReactNode;
+  if (item && renderBody) {
+    body = renderBody();
+  } else if (item && mcp) {
+    body = <CatalogItemBody item={item} mcp={mcp} />;
+  } else if (item && agentId != null) {
+    body = <ItemDialogBody item={item} agentId={agentId} onClose={onClose} />;
+  }
   return (
     <OGDialog open={item !== null} onOpenChange={(next) => !next && onClose()}>
       <OGDialogContent
@@ -71,11 +89,7 @@ export default function ItemDialog({ item, agentId, mcp, onClose, trigger }: Pro
               )}
             >
               <AgentPickerPortalContext.Provider value={portalElement}>
-                {mcp ? (
-                  <CatalogItemBody item={item} mcp={mcp} />
-                ) : (
-                  <ItemDialogBody item={item} agentId={agentId} onClose={onClose} />
-                )}
+                {body}
               </AgentPickerPortalContext.Provider>
             </div>
           </div>

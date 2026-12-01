@@ -1,8 +1,20 @@
-import { MCPOptionsSchema } from 'librechat-data-provider';
-import { logger, getTenantId, SYSTEM_TENANT_ID } from '@librechat/data-schemas';
+import { z } from 'zod';
+import {
+  logger,
+  getTenantId,
+  SYSTEM_TENANT_ID,
+  TransactionUnavailableError,
+} from '@librechat/data-schemas';
+import {
+  SystemRoles,
+  MCPOptionsSchema,
+  mcpReviewStatuses,
+  normalizeServerName,
+  MCP_REVIEW_REASON_LIMIT,
+} from 'librechat-data-provider';
 import type { MCPPublicationMethods } from '@librechat/data-schemas';
 import type { MCPOptions } from 'librechat-data-provider';
-import type { RequestHandler } from 'express';
+import type { Request, RequestHandler } from 'express';
 import type { ServerRequest } from '~/types/http';
 import { getSafeErrorMetadata } from '~/utils/errors';
 
@@ -11,6 +23,20 @@ const secret =
 const reference = /\$\{[^}]+\}/;
 const credentialValue =
   /^(?:bearer|basic|digest)\s+\S|^eyJ[\w-]+\.[\w-]+\.|^(?:sk[-_]|gh[pousr]_|github_pat_|xox[baprs]-)/i;
+
+const isId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value);
+
+function principal(req: Request) {
+  const user = req.user as NonNullable<ServerRequest['user']> | undefined;
+  const tenantId = getTenantId() || null;
+  return user &&
+    isId(user.id) &&
+    tenantId !== SYSTEM_TENANT_ID &&
+    (user.tenantId || null) === tenantId
+    ? { user, tenantId }
+    : null;
+}
 
 function safeUrl(value: string) {
   if (reference.test(value)) {
@@ -103,39 +129,35 @@ export function createMCPPublicationSnapshot(serverName: string, raw: unknown): 
 }
 
 export function createMCPPublicationHandler(
-  action: 'query' | 'submit' | 'withdraw',
+  action: 'catalog' | 'query' | 'submit' | 'withdraw',
   storage: MCPPublicationMethods,
 ): RequestHandler {
   return async (req, res) => {
-    const user = req.user as
-      | Pick<NonNullable<ServerRequest['user']>, 'id' | 'tenantId'>
-      | undefined;
+    const actor = principal(req);
     const { source, application } = req.params;
-    const tenantId = getTenantId() || null;
-    const isId = (value: unknown): value is string =>
-      typeof value === 'string' && /^[a-f0-9]{24}$/i.test(value);
-    if (
-      !user?.id ||
-      !isId(user.id) ||
-      tenantId === SYSTEM_TENANT_ID ||
-      (user.tenantId || null) !== tenantId
-    ) {
+    if (!actor) {
       res.status(403).json({ code: 'mcp_publish_forbidden' });
       return;
     }
-    if (!isId(source) || (action === 'withdraw' && !isId(application))) {
-      res.status(404).json({ code: 'mcp_publish_not_found' });
-      return;
-    }
-    const scope = { source, publisher: user.id, tenantId };
+    res.set('Cache-Control', 'no-store');
     try {
+      const owner = { publisher: actor.user.id, tenantId: actor.tenantId };
+      if (action === 'catalog') {
+        res.json(await storage.getMCPPublicationCatalog(owner));
+        return;
+      }
+      if (!isId(source) || (action === 'withdraw' && !isId(application))) {
+        res.status(404).json({ code: 'mcp_publish_not_found' });
+        return;
+      }
+      const scope = { ...owner, source };
       const server = await storage.findMCPPublicationSource(scope);
       if (!server) {
         res.status(404).json({ code: 'mcp_publish_not_found' });
         return;
       }
       if (action === 'query') {
-        res.json({ pending: await storage.getPendingMCPPublication(scope) });
+        res.json(await storage.getMCPPublicationStatus(scope));
         return;
       }
       if (action === 'withdraw') {
@@ -153,13 +175,123 @@ export function createMCPPublicationHandler(
       }
       const pending = await storage.submitMCPPublication(scope, result.snapshot);
       if (!pending) {
-        res.status(409).json({ code: 'mcp_publish_already_pending' });
+        const { review } = await storage.getMCPPublicationStatus(scope);
+        res.status(409).json({
+          code:
+            review?.status === 'approved'
+              ? 'mcp_publish_already_approved'
+              : 'mcp_publish_already_pending',
+        });
         return;
       }
       res.status(201).json({ pending });
     } catch (error) {
       logger.error('[MCP publication] Request failed', getSafeErrorMetadata(error));
       res.status(500).json({ code: 'mcp_publish_failed' });
+    }
+  };
+}
+
+const filters = z.object({
+  status: z.enum(mcpReviewStatuses),
+  after: z.string().refine(isId).optional(),
+});
+const decisions = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('approved') }).strict(),
+  z
+    .object({
+      status: z.literal('rejected'),
+      reason: z.string().trim().max(MCP_REVIEW_REASON_LIMIT).optional(),
+    })
+    .strict(),
+]);
+
+interface ReviewDeps {
+  storage: Pick<MCPPublicationMethods, 'listMCPReviews' | 'getMCPReview' | 'reviewMCPPublication'>;
+  resolveConfigNames: (req: Request) => Promise<string[]>;
+  invalidate: (serverName: string) => Promise<void>;
+}
+
+export function createMCPReviewHandler(
+  action: 'list' | 'detail' | 'review',
+  { storage, resolveConfigNames, invalidate }: ReviewDeps,
+): RequestHandler {
+  return async (req, res) => {
+    const actor = principal(req);
+    if (actor?.user.role !== SystemRoles.ADMIN) {
+      res.status(403).json({ code: 'mcp_review_forbidden' });
+      return;
+    }
+    res.set('Cache-Control', 'no-store');
+    const { tenantId, user } = actor;
+    try {
+      if (action === 'list') {
+        const query = filters.safeParse(req.query);
+        if (!query.success) {
+          res.status(400).json({ code: 'mcp_review_invalid_request' });
+          return;
+        }
+        res.json(await storage.listMCPReviews(tenantId, query.data.status, query.data.after));
+        return;
+      }
+
+      const { application } = req.params;
+      if (!isId(application)) {
+        res.status(404).json({ code: 'mcp_review_not_found' });
+        return;
+      }
+      if (action === 'detail') {
+        const record = await storage.getMCPReview(tenantId, application);
+        if (!record) {
+          res.status(404).json({ code: 'mcp_review_not_found' });
+          return;
+        }
+        const result = createMCPPublicationSnapshot(record.serverName, record.config);
+        if ('code' in result) {
+          res.status(422).json({ code: 'mcp_review_invalid_snapshot' });
+          return;
+        }
+        res.json({ ...record, config: result.snapshot.config });
+        return;
+      }
+
+      const decision = decisions.safeParse(req.body);
+      if (!decision.success) {
+        res.status(400).json({ code: 'mcp_review_invalid_request' });
+        return;
+      }
+      const names = decision.data.status === 'approved' ? await resolveConfigNames(req) : [];
+      const result = await storage.reviewMCPPublication({
+        id: application,
+        tenantId,
+        reviewer: user.id,
+        decision: decision.data,
+        reservedServerNames: [...names, ...names.map(normalizeServerName)],
+        prepare: ({ serverName, config }) => {
+          const snapshot = createMCPPublicationSnapshot(serverName, config);
+          return 'code' in snapshot ? null : snapshot.snapshot.config;
+        },
+      });
+      if (!result.ok) {
+        const status = { not_found: 404, not_pending: 409, invalid_snapshot: 422 }[result.code];
+        res.status(status).json({ code: `mcp_review_${result.code}` });
+        return;
+      }
+      if (result.platform) {
+        try {
+          await invalidate(result.platform.serverName);
+        } catch (error) {
+          logger.error('[MCP review] Cache invalidation failed', getSafeErrorMetadata(error));
+        }
+      }
+      res.status(204).end();
+    } catch (error) {
+      if (error instanceof TransactionUnavailableError) {
+        res.status(503).json({ code: 'mcp_review_transactions_required' });
+        return;
+      }
+      logger.error('[MCP review] Request failed', getSafeErrorMetadata(error));
+      res.status(500).json({ code: 'mcp_review_failed' });
     }
   };
 }

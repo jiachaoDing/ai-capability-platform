@@ -18,6 +18,8 @@ interface ToolCardProps {
   /** A live state, such as an MCP server's connection, shown in place of the
    *  kind label, which is redundant wherever every card shares one kind. */
   status?: ItemStatus;
+  attribution?: string;
+  detailLabel?: string;
 }
 
 function useDisplayStrings(item: AgentItem): { name: string; description: string } {
@@ -90,6 +92,8 @@ function ToolCardImpl({
   isFavorited = false,
   onToggleFavorite,
   status,
+  attribution,
+  detailLabel,
 }: ToolCardProps) {
   const localize = useLocalize();
   const { name, description } = useDisplayStrings(item);
@@ -115,7 +119,8 @@ function ToolCardImpl({
      description sits under the buttons for as long as the card is on screen. */
     <div
       className={cn(
-        'group touch:h-36 relative flex h-32 w-full flex-col overflow-hidden rounded-2xl border',
+        'group relative flex w-full flex-col overflow-hidden rounded-2xl border',
+        detailLabel ? 'min-h-32' : 'touch:h-36 h-32',
         selected
           ? 'border-status-success bg-status-success/10 shadow-xs'
           : 'border-border-light hover:border-border-medium hover:bg-surface-tertiary bg-transparent hover:shadow-xs',
@@ -127,7 +132,8 @@ function ToolCardImpl({
         aria-pressed={selected}
         aria-haspopup={selected == null ? 'dialog' : undefined}
         className={cn(
-          'touch:pb-9 flex h-full w-full cursor-pointer flex-col gap-2 rounded-2xl p-4 text-start',
+          'flex h-full w-full flex-1 cursor-pointer flex-col gap-2 rounded-2xl p-4 text-start',
+          !detailLabel && 'touch:pb-9',
           'focus-visible:ring-ring-primary focus:outline-hidden focus-visible:ring-2',
         )}
       >
@@ -166,6 +172,7 @@ function ToolCardImpl({
             ) : (
               <p className="text-text-secondary text-2xs truncate tracking-wide uppercase">
                 {kindLabel}
+                {attribution && <span className="normal-case"> · {attribution}</span>}
               </p>
             )}
           </div>
@@ -220,6 +227,11 @@ function ToolCardImpl({
             )}
           </div>
         ) : null}
+        {detailLabel && (
+          <span className="border-border-light text-text-primary mt-auto self-end rounded-lg border px-3 py-1.5 text-sm">
+            {detailLabel}
+          </span>
+        )}
       </button>
       {(canFavorite || canConfigure || showInfoOnly) && (
         <div className="absolute inset-e-2 bottom-2 flex items-center gap-1">

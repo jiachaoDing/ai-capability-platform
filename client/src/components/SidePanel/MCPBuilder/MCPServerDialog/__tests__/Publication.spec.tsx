@@ -94,3 +94,24 @@ it('shows the current application and the matching action outside the confirmati
   const publish = screen.getByRole('button', { name: 'com_ui_mcp_publish' });
   await waitFor(() => expect(publish).toHaveFocus());
 });
+
+it('keeps an approved application read-only and shows a rejected application with its reason', async () => {
+  const query = jest.mocked(dataService.getMCPPublication);
+  query.mockImplementation(async (source) => ({
+    pending: null,
+    review:
+      source === 'published'
+        ? { status: 'approved' }
+        : { status: 'rejected', reason: 'Please add a description.' },
+  }));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Publication source="published" user="owner" showStatus />
+      <Publication source="rejected" user="owner" showStatus />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText('com_ui_mcp_review_approved')).toBeInTheDocument();
+  expect(await screen.findByText('com_ui_mcp_review_rejected')).toBeInTheDocument();
+  expect(screen.getByText('com_ui_mcp_review_reason_value')).toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: 'com_ui_mcp_publish' })).toHaveLength(1);
+});

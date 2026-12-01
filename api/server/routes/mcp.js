@@ -11,6 +11,7 @@ const {
   getBasePath,
   createMCPReinitializeHandler,
   createMCPPublicationHandler,
+  createMCPReviewHandler,
   getSafeErrorMetadata,
   createSafeUser,
   MCPOAuthHandler,
@@ -65,6 +66,7 @@ const {
   getServerConnectionStatus,
   resolveAllMcpConfigs,
   resolveConfigServers,
+  resolveMcpConfigNames,
   getMCPSetupData,
 } = require('~/server/services/MCP');
 const {
@@ -118,6 +120,29 @@ const checkMCPCreate = generateCheckAccess({
   getRoleByName: db.getRoleByName,
 });
 
+const review = {
+  storage: db,
+  resolveConfigNames: async (req) =>
+    getMCPServersRegistry().getOperatorManagedServerNames(await resolveMcpConfigNames(req)),
+  invalidate: (serverName) => getMCPServersRegistry().invalidateDBServerCaches(serverName),
+};
+router.get('/publications/review', requireJwtAuth, createMCPReviewHandler('list', review));
+router.get(
+  '/publications/review/:application',
+  requireJwtAuth,
+  createMCPReviewHandler('detail', review),
+);
+router.post(
+  '/publications/review/:application',
+  requireJwtAuth,
+  createMCPReviewHandler('review', review),
+);
+router.get(
+  '/publications',
+  requireJwtAuth,
+  checkMCPUsePermissions,
+  createMCPPublicationHandler('catalog', db),
+);
 router.get('/publications/:source', requireJwtAuth, createMCPPublicationHandler('query', db));
 router.post(
   '/publications/:source',

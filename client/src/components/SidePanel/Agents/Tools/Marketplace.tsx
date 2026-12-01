@@ -1,8 +1,7 @@
 import { useState, useMemo, useCallback, useRef } from 'react';
-import { Search } from 'lucide-react';
 import { Button, Input, Spinner, useMediaQuery } from '@librechat/client';
-import type { RefObject } from 'react';
-import type { AgentItem, AgentItemKind, ItemFilter } from './items/types';
+import type { ReactNode, RefObject } from 'react';
+import type { AgentItem, AgentItemKind, ItemFilter, ItemStatus } from './items/types';
 import MarketplaceSidebar, { MarketplaceFilterBar } from './MarketplaceSidebar';
 import AddMcpServerDialog from './ItemDialog/AddMcpServerDialog';
 import { useLocalize, useToolFavorites } from '~/hooks';
@@ -15,6 +14,8 @@ type Kind = AgentItemKind | 'all';
 
 interface Props {
   catalog: AgentItem[];
+  ownedCatalog?: AgentItem[];
+  statusFor?: (item: AgentItem) => ItemStatus | undefined;
   kinds?: readonly AgentItemKind[];
   selectedIds?: Set<string>;
   onSelect?: (item: AgentItem, openDetail: (item: AgentItem) => void) => void;
@@ -22,6 +23,7 @@ interface Props {
   dialog?: boolean;
   loading?: boolean;
   retry?: () => void;
+  review?: { count?: number; content: ReactNode };
   renderDetail: (
     item: AgentItem | null,
     close: () => void,
@@ -31,6 +33,8 @@ interface Props {
 
 export default function Marketplace({
   catalog,
+  ownedCatalog,
+  statusFor,
   kinds,
   selectedIds,
   onSelect,
@@ -38,11 +42,14 @@ export default function Marketplace({
   dialog,
   loading,
   retry,
+  review,
   renderDetail,
 }: Props) {
   const localize = useLocalize();
   const { favoriteKeys, toggle: toggleFavorite } = useToolFavorites();
-  const [view, setView] = useState<View>('marketplace');
+  const [section, setSection] = useState<View | 'review'>('marketplace');
+  const reviewing = review != null && section === 'review';
+  const view = section === 'review' ? 'marketplace' : section;
   const [kind, setKind] = useState<Kind>('all');
   const [search, setSearch] = useState('');
   const [detail, setDetail] = useState<AgentItem | null>(null);
@@ -92,11 +99,32 @@ export default function Marketplace({
     [items],
   );
 
+  const owned = view === 'mine' ? ownedCatalog : undefined;
   const filtered = useMemo(
     () =>
-      applyFilter(items, { search, kind, category: 'all', view }, { favoritedIds: favoriteKeys }),
-    [items, search, kind, view, favoriteKeys],
+      applyFilter(
+        owned ?? items,
+        { search, kind, category: 'all', view: owned ? undefined : view },
+        { favoritedIds: favoriteKeys },
+      ),
+    [owned, items, search, kind, view, favoriteKeys],
   );
+  const navigation = {
+    activeView: view,
+    activeKind: kind,
+    onSelectView: setSection,
+    onSelectKind: setKind,
+    counts,
+    kinds,
+    totalCount: items.length,
+    onCreateNew: handleCreateNew,
+    canCreateAction: createAction != null,
+    review: review && {
+      active: reviewing,
+      count: review.count,
+      onClick: () => setSection('review'),
+    },
+  };
 
   return (
     <>
@@ -106,76 +134,57 @@ export default function Marketplace({
           dialog && 'max-h-[100dvh] md:h-[88vh] md:max-h-[52.5rem]',
         )}
       >
-        {isDesktop && (
-          <MarketplaceSidebar
-            activeView={view}
-            activeKind={kind}
-            onSelectView={setView}
-            onSelectKind={setKind}
-            counts={counts}
-            kinds={kinds}
-            totalCount={items.length}
-            onCreateNew={handleCreateNew}
-            canCreateAction={createAction != null}
-          />
-        )}
+        {isDesktop && <MarketplaceSidebar {...navigation} />}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <search
-            className={cn('flex items-center gap-2 px-4 py-3 md:py-4 md:ps-6', dialog && 'pe-12')}
-          >
-            <div className="relative flex-1">
-              <Search
-                className="text-text-tertiary pointer-events-none absolute top-1/2 left-3 z-[1] size-4 -translate-y-1/2"
-                aria-hidden="true"
-              />
+          {!reviewing && (
+            <search
+              className={cn('flex items-center gap-2 px-4 py-3 md:py-4 md:ps-6', dialog && 'pe-12')}
+            >
               <Input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={localize('com_ui_tools_marketplace_search')}
                 aria-label={localize('com_ui_tools_marketplace_search')}
-                className="pl-9"
               />
-            </div>
-          </search>
-          {!isDesktop && (
-            <MarketplaceFilterBar
-              activeView={view}
-              activeKind={kind}
-              onSelectView={setView}
-              onSelectKind={setKind}
-              counts={counts}
-              kinds={kinds}
-              totalCount={items.length}
-              onCreateNew={handleCreateNew}
-              canCreateAction={createAction != null}
-            />
+            </search>
           )}
+          {!isDesktop && <MarketplaceFilterBar {...navigation} />}
           <div className="min-h-0 flex-1 overflow-y-auto p-3 md:p-4">
-            {retry && (
-              <div className="text-text-secondary mb-3 flex flex-wrap items-center gap-2 text-sm">
-                <p role="alert">{localize('com_ui_tools_marketplace_load_error')}</p>
-                <Button type="button" variant="outline" size="sm" onClick={retry}>
-                  {localize('com_ui_retry')}
-                </Button>
-              </div>
-            )}
-            {loading && (
-              <p role="status" className="text-text-secondary mb-3 flex items-center gap-2 text-sm">
-                <Spinner className="size-4" aria-hidden="true" />
-                {localize('com_ui_loading')}
-              </p>
-            )}
-            {(filtered.length > 0 || (!loading && !retry)) && (
-              <MarketplaceCatalog
-                items={filtered}
-                selectedIds={selectedIds}
-                onToggle={select}
-                onConfigure={openDetail}
-                view={view}
-                favoriteKeys={favoriteKeys}
-                onToggleFavorite={toggleFavorite}
-              />
+            {reviewing ? (
+              review.content
+            ) : (
+              <>
+                {retry && (
+                  <div className="text-text-secondary mb-3 flex flex-wrap items-center gap-2 text-sm">
+                    <p role="alert">{localize('com_ui_tools_marketplace_load_error')}</p>
+                    <Button type="button" variant="outline" size="sm" onClick={retry}>
+                      {localize('com_ui_retry')}
+                    </Button>
+                  </div>
+                )}
+                {loading && (
+                  <p
+                    role="status"
+                    className="text-text-secondary mb-3 flex items-center gap-2 text-sm"
+                  >
+                    <Spinner className="size-4" aria-hidden="true" />
+                    {localize('com_ui_loading')}
+                  </p>
+                )}
+                {(filtered.length > 0 || (!loading && !retry)) && (
+                  <MarketplaceCatalog
+                    items={filtered}
+                    selectedIds={selectedIds}
+                    onToggle={select}
+                    onConfigure={openDetail}
+                    view={view}
+                    favoriteKeys={favoriteKeys}
+                    onToggleFavorite={toggleFavorite}
+                    statusFor={statusFor}
+                  />
+                )}
+              </>
             )}
           </div>
         </div>

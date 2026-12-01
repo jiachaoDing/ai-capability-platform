@@ -475,8 +475,11 @@ export const mcp = {
 };
 
 export const mcpServer = (serverName: string) => `${BASE_URL}/api/mcp/servers/${serverName}`;
+export const mcpPublications = () => `${BASE_URL}/api/mcp/publications`;
 export const mcpPublication = (source: string, application?: string) =>
-  `${BASE_URL}/api/mcp/publications/${encodeURIComponent(source)}${application ? `/${encodeURIComponent(application)}` : ''}`;
+  `${mcpPublications()}/${encodeURIComponent(source)}${application ? `/${encodeURIComponent(application)}` : ''}`;
+export const mcpReview = (application?: string) =>
+  `${mcpPublications()}/review${application ? `/${encodeURIComponent(application)}` : ''}`;
 
 export const revertAgentVersion = (agent_id: string) => `${agents({ path: `${agent_id}/revert` })}`;
 

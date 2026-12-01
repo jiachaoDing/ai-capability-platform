@@ -5,7 +5,7 @@ import {
   PermissionBits,
   normalizeServerName,
 } from 'librechat-data-provider';
-import type { Model, RootFilterQuery, Types } from 'mongoose';
+import type { ClientSession, Model, RootFilterQuery, Types } from 'mongoose';
 import type { MCPOptions } from 'librechat-data-provider';
 import type { MCPServerDocument } from '../types';
 import { runAsSystem } from '~/config/tenantContext';
@@ -79,15 +79,19 @@ export interface ErasableMCPServer {
   serverName: string;
 }
 
+interface CreateServer {
+  config: MCPOptions;
+  author: string | Types.ObjectId;
+  reservedServerNames?: Iterable<string>;
+  publication?: string;
+  session?: ClientSession;
+}
+
 export function createMCPServerMethods(
   mongoose: typeof import('mongoose'),
   deps: MCPServerDeps,
 ): {
-  createMCPServer: (data: {
-    config: MCPOptions;
-    author: string | Types.ObjectId;
-    reservedServerNames?: Iterable<string>;
-  }) => Promise<MCPServerDocument>;
+  createMCPServer: (data: CreateServer) => Promise<MCPServerDocument>;
   findMCPServerByServerName: (serverName: string) => Promise<MCPServerDocument | null>;
   findMCPServerByObjectId: (_id: string | Types.ObjectId) => Promise<MCPServerDocument | null>;
   getListMCPServersByIds: ({
@@ -194,11 +198,7 @@ export function createMCPServerMethods(
    * @param data - Object containing config (with title, description, url, etc.) and author
    * @returns The created MCP server document
    */
-  async function createMCPServer(data: {
-    config: MCPOptions;
-    author: string | Types.ObjectId;
-    reservedServerNames?: Iterable<string>;
-  }): Promise<MCPServerDocument> {
+  async function createMCPServer(data: CreateServer): Promise<MCPServerDocument> {
     const MCPServer = mongoose.models.MCPServer as Model<MCPServerDocument>;
     let lastError: unknown;
     const reservedServerNames = new Set(data.reservedServerNames ?? []);
@@ -216,20 +216,27 @@ export function createMCPServerMethods(
         }
 
         await mongoose.models.MCPName.init();
-        await mongoose.models.MCPName.create({ name: serverName });
-        const newServer = await MCPServer.create({
+        const server = {
           serverName,
           normalizedServerName: normalizeServerName(serverName),
           config: data.config,
           author: data.author,
-        });
+          ...(data.publication && { publication: data.publication }),
+        };
+        const MCPName = mongoose.models.MCPName;
+        if (data.session) {
+          await new MCPName({ name: serverName }).save({ session: data.session });
+          return (await new MCPServer(server).save({ session: data.session })).toObject();
+        }
+        await MCPName.create({ name: serverName });
+        const newServer = await MCPServer.create(server);
 
         return newServer.toObject() as MCPServerDocument;
       } catch (error) {
         lastError = error;
 
         // Only retry on duplicate key errors (serverName collision)
-        if (isDuplicateKeyError(error) && attempt < MAX_CREATE_RETRIES - 1) {
+        if (!data.session && isDuplicateKeyError(error) && attempt < MAX_CREATE_RETRIES - 1) {
           // Exponential backoff: 10ms, 20ms, 40ms
           const delay = RETRY_BASE_DELAY_MS * Math.pow(2, attempt);
           logger.debug(

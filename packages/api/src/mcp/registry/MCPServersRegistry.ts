@@ -1645,6 +1645,10 @@ export class MCPServersRegistry {
     );
   }
 
+  public async invalidateDBServerCaches(serverName: string): Promise<void> {
+    await this.invalidateServerReadCaches(serverName, undefined, 'DB');
+  }
+
   /**
    * DB-backed servers and their ACL grants are tenant-scoped data, so their
    * invalidation stays within the acting tenant. CACHE-tier (YAML/App
@@ -1677,7 +1681,7 @@ export class MCPServersRegistry {
     await Promise.all(deletes);
   }
 
-  private async getOperatorManagedServerNames(
+  public async getOperatorManagedServerNames(
     reservedServerNames: Iterable<string> = [],
   ): Promise<string[]> {
     const yamlNames = await this.getYamlServerNames();

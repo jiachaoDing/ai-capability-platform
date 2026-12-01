@@ -29,7 +29,7 @@ const CREDENTIAL_ROUTES = [
   /\/api\/admin\/langfuse\/connection(?:\/|$)/i,
   /\/api\/admin\/skills\/sync\/credentials(?:\/|$)/i,
   /\/api\/admin\/code-environments\/[^/]+\/pairings\/?$/i,
-  /\/api\/mcp\/(?:oauth|servers)(?:\/|$)/i,
+  /\/api\/mcp\/(?:oauth|servers|publications)(?:\/|$)/i,
   /\/api\/mcp\/[^/]+\/oauth(?:\/|$)/i,
   /\/api\/actions\/[^/]+\/oauth(?:\/|$)/i,
   /\/api\/(?:agents|assistants\/v[12])\/actions(?:\/|$)/i,

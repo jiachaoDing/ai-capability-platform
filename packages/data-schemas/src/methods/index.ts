@@ -518,6 +518,10 @@ export function createMethods(
 
   // ACL entry methods (used internally for removeAllPermissions)
   const aclEntryMethods = createAclEntryMethods(mongoose);
+  const accessRoleMethods = createAccessRoleMethods(mongoose);
+  const mcpServerMethods = createMCPServerMethods(mongoose, {
+    getSoleOwnedResourceIds: aclEntryMethods.getSoleOwnedResourceIds,
+  });
 
   const systemGrantMethods = createSystemGrantMethods(mongoose);
 
@@ -595,12 +599,14 @@ export function createMethods(
     ...createAgentCategoryMethods(mongoose),
     ...createAgentApiKeyMethods(mongoose),
     ...createAgentChannelMethods(mongoose, deps.getChannelStorageConfig),
-    ...createMCPPublicationMethods(mongoose),
-    ...createMCPServerMethods(mongoose, {
-      getSoleOwnedResourceIds: aclEntryMethods.getSoleOwnedResourceIds,
+    ...createMCPPublicationMethods(mongoose, {
+      createMCPServer: mcpServerMethods.createMCPServer,
+      grantPermission: aclEntryMethods.grantPermission,
+      findRoleByIdentifier: accessRoleMethods.findRoleByIdentifier,
     }),
+    ...mcpServerMethods,
     ...createCodeEnvironmentMethods(mongoose),
-    ...createAccessRoleMethods(mongoose),
+    ...accessRoleMethods,
     ...userGroupMethods,
     ...createPermissionPrincipalMethods(mongoose, userGroupMethods.invalidatePrincipalMemberships),
     ...aclEntryMethods,

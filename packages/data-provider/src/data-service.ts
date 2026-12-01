@@ -1151,6 +1151,9 @@ export const getMCPServers = async (): Promise<mcp.MCPServersListResponse> => {
 export const getMCPPublication = (source: string): Promise<mcp.MCPPublicationResponse> =>
   request.get(endpoints.mcpPublication(source));
 
+export const getMCPPublicationCatalog = (): Promise<mcp.MCPPublicationCatalog> =>
+  request.get(endpoints.mcpPublications());
+
 export const submitMCPPublication = (source: string): Promise<mcp.MCPPublicationResponse> =>
   request.post(endpoints.mcpPublication(source), {});
 
@@ -1159,6 +1162,23 @@ export const withdrawMCPPublication = (
   application: string,
 ): Promise<mcp.MCPPublicationResponse> =>
   request.delete(endpoints.mcpPublication(source, application));
+
+export const listMCPReviews = (
+  status: mcp.MCPReviewStatus,
+  after?: string,
+): Promise<mcp.MCPReviewList> => {
+  const params = new URLSearchParams({ status });
+  if (after) {
+    params.set('after', after);
+  }
+  return request.get(`${endpoints.mcpReview()}?${params}`);
+};
+
+export const getMCPReview = (id: string): Promise<mcp.MCPReviewDetail> =>
+  request.get(endpoints.mcpReview(id));
+
+export const reviewMCPPublication = (id: string, decision: mcp.MCPReviewDecision): Promise<void> =>
+  request.post(endpoints.mcpReview(id), decision);
 
 /**
  * Get a single MCP server by ID

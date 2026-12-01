@@ -1,0 +1,31 @@
+name: librechat-windows-dev
+
+services:
+  mongodb:
+    extends:
+      file: docker-compose.mongo-replica.yml
+      service: mongodb
+    image: mongo:8.0.20
+    restart: always
+    ports:
+      - '127.0.0.1:27018:27017'
+    volumes:
+      - mongo-dev:/data/db
+      - mongo-config:/data/configdb
+  mongodb-init:
+    extends:
+      file: docker-compose.mongo-replica.yml
+      service: mongodb-init
+
+volumes:
+  mongo-dev:
+    external: true
+    name: librechat-windows-dev_mongo-dev
+  mongo-config:
+    external: true
+    name: ${LIBRECHAT_WINDOWS_MONGO_CONFIG_VOLUME:?Set the existing MongoDB config volume in .env.windows.local}
+
+networks:
+  default:
+    external: true
+    name: librechat-windows-dev_default

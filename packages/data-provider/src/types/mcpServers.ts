@@ -1,6 +1,13 @@
 import type { MCPOptions, MCPServerUserInput } from '../mcp';
 
 /**
+ * Origin of the MCP definition. YAML and Config overrides are operator-defined,
+ * user entries use sandboxed placeholder resolution, and Agent Plugin entries
+ * keep placeholders literal. Preserve this tag when storing a config.
+ */
+export type MCPServerSource = 'yaml' | 'config' | 'user' | 'plugin';
+
+/**
  * Base MCP Server interface
  * Core structure shared between API and database layers
  */
@@ -41,6 +48,7 @@ export type MCPServerUpdateParams = {
  */
 export type MCPServerDBObjectResponse = {
   dbId?: string;
+  source?: MCPServerSource;
   /** Creator of a DB-backed MCP server. */
   author?: string;
   serverName: string;
@@ -89,4 +97,42 @@ export interface MCPOAuthStatusResponse {
 }
 export interface MCPPublicationResponse {
   pending: { id: string; submittedAt: string } | null;
+  review?: { status: 'approved' | 'rejected'; reason?: string };
+}
+
+export const mcpReviewStatuses = ['pending', 'approved', 'rejected'] as const;
+export type MCPReviewStatus = (typeof mcpReviewStatuses)[number];
+export type MCPPublicationStatus = MCPReviewStatus | 'unpublished';
+
+export interface MCPPublicationCatalog {
+  listed: string[];
+  originals: Record<string, MCPPublicationStatus>;
+}
+export const MCP_REVIEW_REASON_LIMIT = 1000;
+
+export type MCPReviewDecision = { status: 'approved' } | { status: 'rejected'; reason?: string };
+
+export interface MCPReviewEntry {
+  id: string;
+  publisher: string;
+  publisherName?: string;
+  serverName: string;
+  title?: string;
+  description?: string;
+  status: MCPReviewStatus;
+  submittedAt: string;
+}
+
+export interface MCPReviewDetail extends MCPReviewEntry {
+  config: MCPOptions;
+  reviewer?: string;
+  reviewedAt?: string;
+  reason?: string;
+  platform?: { id: string; serverName: string };
+}
+
+export interface MCPReviewList {
+  entries: MCPReviewEntry[];
+  after: string | null;
+  pendingCount: number;
 }

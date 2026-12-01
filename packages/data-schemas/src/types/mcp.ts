@@ -10,5 +10,6 @@ export interface MCPServerDocument
     Document<Types.ObjectId> {
   normalizedServerName: string;
   author: Types.ObjectId; // ObjectId reference in DB (vs string in API)
+  publication?: Types.ObjectId;
   tenantId?: string;
 }
