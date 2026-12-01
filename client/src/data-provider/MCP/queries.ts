@@ -2,6 +2,22 @@ import { QueryKeys, dataService } from 'librechat-data-provider';
 import { useQuery, UseQueryOptions, QueryObserverResult } from '@tanstack/react-query';
 import type * as t from 'librechat-data-provider';
 
+export function useMCPPublicationCatalog(
+  user: Pick<t.TUser, 'id' | 'tenantId'> | undefined,
+  enabled: boolean,
+) {
+  return useQuery(
+    [QueryKeys.mcpPublicationCatalog, user?.id, user?.tenantId],
+    dataService.getMCPPublicationCatalog,
+    {
+      enabled: user?.id != null && enabled,
+      retry: false,
+      staleTime: 0,
+      refetchOnWindowFocus: true,
+    },
+  );
+}
+
 /**
  * Hook for fetching all accessible MCP servers with permission metadata
  */
@@ -44,3 +60,11 @@ export const useMCPToolsQuery = <TData = t.MCPServersResponse>(
     },
   );
 };
+
+export function useMCPToolSchemas(server: string, user?: Pick<t.TUser, 'id' | 'tenantId'> | null) {
+  return useQuery(
+    [QueryKeys.mcpTools, 'schemas', user?.id, user?.tenantId, server],
+    async () => (await dataService.getMCPTools(server)).servers[server] ?? null,
+    { enabled: !!user?.id, retry: false },
+  );
+}

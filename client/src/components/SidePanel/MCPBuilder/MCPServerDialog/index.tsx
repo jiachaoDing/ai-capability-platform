@@ -27,7 +27,6 @@ import { GenericGrantAccessDialog } from '~/components/Sharing';
 import { useMCPServerForm } from './hooks/useMCPServerForm';
 import { useLocalize, useCopyToClipboard } from '~/hooks';
 import MCPServerForm from './MCPServerForm';
-import Publication from './Publication';
 
 interface MCPServerDialogProps {
   open: boolean;
@@ -35,6 +34,7 @@ interface MCPServerDialogProps {
   children?: React.ReactNode;
   triggerRef?: React.MutableRefObject<HTMLDivElement | HTMLButtonElement | null>;
   server?: MCPServerDefinition | null;
+  tab?: string;
 }
 
 export default function MCPServerDialog({
@@ -42,7 +42,8 @@ export default function MCPServerDialog({
   onOpenChange,
   children,
   triggerRef,
-  server,
+  server: initial,
+  tab,
 }: MCPServerDialogProps) {
   const localize = useLocalize();
   const { user } = useAuthContext();
@@ -53,19 +54,28 @@ export default function MCPServerDialog({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showRedirectUriDialog, setShowRedirectUriDialog] = useState(false);
   const [createdServerId, setCreatedServerId] = useState<string | null>(null);
+  const [saved, setSaved] = useState<MCPServerDefinition | null>(null);
+  const server = saved ?? initial;
 
   // Form hook
   const formHook = useMCPServerForm({
     server,
-    onSuccess: (serverName, isOAuth) => {
+    tab,
+    onSuccess: (result, isOAuth) => {
+      const { serverName, dbId, consumeOnly, requestScoped, ...config } = result;
+      setSaved({
+        serverName,
+        dbId,
+        consumeOnly,
+        requestScoped,
+        config,
+        effectivePermissions:
+          server?.effectivePermissions ??
+          PermissionBits.VIEW | PermissionBits.EDIT | PermissionBits.DELETE,
+      });
       if (isOAuth) {
         setCreatedServerId(serverName);
         setShowRedirectUriDialog(true);
-      } else {
-        onOpenChange(false);
-        setTimeout(() => {
-          triggerRef?.current?.focus();
-        }, 0);
       }
     },
     onClose: () => {
@@ -82,6 +92,8 @@ export default function MCPServerDialog({
   useEffect(() => {
     if (open) {
       resetForm();
+    } else {
+      setSaved(null);
     }
   }, [open, resetForm]);
 
@@ -137,7 +149,6 @@ export default function MCPServerDialog({
         onOpenChange={(isOpen) => {
           setShowRedirectUriDialog(isOpen);
           if (!isOpen) {
-            onOpenChange(false);
             setCreatedServerId(null);
           }
         }}
@@ -181,7 +192,6 @@ export default function MCPServerDialog({
                 variant="default"
                 onClick={() => {
                   setShowRedirectUriDialog(false);
-                  onOpenChange(false);
                   setCreatedServerId(null);
                 }}
               >
@@ -207,6 +217,7 @@ export default function MCPServerDialog({
               : undefined
           }
           showCloseButton={false}
+          showCancelButton={false}
           className="w-11/12 md:max-w-3xl"
           main={<MCPServerForm formHook={formHook} />}
           footerClassName="sm:justify-between"
@@ -232,31 +243,38 @@ export default function MCPServerDialog({
                     buttonClassName="h-theme-button"
                   />
                 )}
-                {open && server?.dbId && user?.id && (
-                  <Publication key={server.dbId} source={server.dbId} user={user.id} />
-                )}
               </div>
             ) : null
           }
           buttons={
-            <Button
-              type="button"
-              variant={isEditMode ? 'default' : 'submit'}
-              onClick={onSubmit}
-              disabled={isSubmitting}
-              aria-live="polite"
-              aria-label={
-                isSubmitting
-                  ? localize(isEditMode ? 'com_ui_updating' : 'com_ui_creating')
-                  : localize(isEditMode ? 'com_ui_update_mcp_server' : 'com_ui_create_mcp_server')
-              }
-            >
-              {isSubmitting ? (
-                <Spinner className="size-4" />
-              ) : (
-                localize(isEditMode ? 'com_ui_update' : 'com_ui_create')
-              )}
-            </Button>
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isSubmitting}
+                onClick={() => onOpenChange(false)}
+              >
+                {localize('com_ui_cancel')}
+              </Button>
+              <Button
+                type="button"
+                variant={isEditMode ? 'default' : 'submit'}
+                onClick={onSubmit}
+                disabled={isSubmitting}
+                aria-live="polite"
+                aria-label={
+                  isSubmitting
+                    ? localize(isEditMode ? 'com_ui_updating' : 'com_ui_creating')
+                    : localize(isEditMode ? 'com_ui_update_mcp_server' : 'com_ui_create_mcp_server')
+                }
+              >
+                {isSubmitting ? (
+                  <Spinner className="size-4" />
+                ) : (
+                  localize(isEditMode ? 'com_ui_update' : 'com_ui_create')
+                )}
+              </Button>
+            </>
           }
         />
       </OGDialog>

@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { PermissionBits, PrincipalType, ResourceType } from 'librechat-data-provider';
 import type { MCPOptions } from 'librechat-data-provider';
+import { migrateMCPPublicationIndex } from '~/migrations/mcpPublications';
 import { createMCPPublicationMethods } from './mcpPublication';
 import { tenantStorage } from '~/config/tenantContext';
 import { createModels } from '~/models';
@@ -32,6 +33,37 @@ afterAll(async () => {
 });
 
 afterEach(() => jest.restoreAllMocks());
+
+it('switches the legacy unique index without recreating approvals or permitting two pending rows', async () => {
+  const conn = mongoose.connection.useDb('mcp-publication-index');
+  const collection = conn.db!.collection('mcppublications');
+  const source = new mongoose.Types.ObjectId();
+  await collection.insertOne({ source, tenantId: tenant, status: 'approved' });
+  await collection.createIndex(
+    { source: 1, tenantId: 1 },
+    {
+      unique: true,
+      partialFilterExpression: { status: { $in: ['pending', 'approved'] } },
+    },
+  );
+  await expect(migrateMCPPublicationIndex(conn, { dryRun: true })).resolves.toEqual({
+    pendingIndex: false,
+    legacyIndex: true,
+  });
+  await expect(migrateMCPPublicationIndex(conn)).resolves.toEqual({
+    pendingIndex: true,
+    legacyIndex: false,
+  });
+  await collection.insertOne({ source, tenantId: tenant, status: 'pending' });
+  await expect(
+    collection.insertOne({ source, tenantId: tenant, status: 'pending' }),
+  ).rejects.toMatchObject({ code: 11000 });
+  await expect(migrateMCPPublicationIndex(conn)).resolves.toEqual({
+    pendingIndex: true,
+    legacyIndex: false,
+  });
+  expect(await collection.countDocuments({ source })).toBe(2);
+});
 
 it('scopes publication requests, preserves the snapshot, and serializes pending requests', async () => {
   const servers = mongoose.models.MCPServer;
@@ -167,9 +199,10 @@ it('lists only live public platform copies and returns publication status for ow
     expect(await catalog()).toEqual({
       originals: { [draftId]: 'unpublished', [scope.source]: 'approved' },
       listed: [id],
+      entries: { [id]: { title: config.title } },
     });
-    expect(await catalog(review.reviewer)).toEqual({ originals: {}, listed: [id] });
-    expect(await catalog(outsider)).toEqual({ originals: {}, listed: [id] });
+    expect(await catalog(review.reviewer)).toMatchObject({ originals: {}, listed: [id] });
+    expect(await catalog(outsider)).toMatchObject({ originals: {}, listed: [id] });
 
     const grants = mongoose.models.AclEntry;
     await grants.updateOne(
@@ -265,11 +298,120 @@ it('commits one public copy for concurrent approvals and keeps the submitted con
     expect(await methods.getMCPPublicationStatus(scope)).toEqual({
       pending: null,
       review: { status: 'approved' },
+      published: { version: 1, serverName: detail?.platform?.serverName },
     });
-    expect(await methods.submitMCPPublication(scope, snapshot)).toBeNull();
     expect(
       (await methods.listMCPReviews(tenant, 'approved')).entries.map((entry) => entry.id),
     ).toContain(review.id);
+  });
+});
+
+it('revises the same platform copy after approval and isolates pending and rejected changes', async () => {
+  const tenantId = `${tenant}-revisions`;
+  await tenantStorage.run({ tenantId }, async () => {
+    const { scope, snapshot, review } = await submit(tenantId);
+    await mongoose.models.User.collection.insertOne({
+      _id: new mongoose.Types.ObjectId(scope.publisher),
+      tenantId,
+      name: 'Original Publisher',
+    });
+    const approve = (id: string) =>
+      methods.reviewMCPPublication({
+        ...review,
+        id,
+        decision: { status: 'approved' },
+      });
+    await mongoose.models.User.collection.insertOne({
+      _id: new mongoose.Types.ObjectId(review.reviewer),
+      tenantId,
+      email: 'reviewer@example.test',
+      name: 'Platform Reviewer',
+    });
+    const initial = await methods.getMCPReview(tenantId, review.id);
+    expect(initial).not.toHaveProperty('replaces');
+    expect(initial?.reviewerName).toBeUndefined();
+    const first = await approve(review.id);
+    if (!first.ok || !first.platform) throw new Error('Expected the published MCP');
+    const { id } = first.platform;
+    expect(await methods.getMCPReview(tenantId, review.id)).toMatchObject({
+      reviewer: review.reviewer,
+      reviewerName: 'Platform Reviewer',
+      version: 1,
+    });
+    const next = {
+      ...snapshot,
+      config: {
+        ...config,
+        url: 'https://updated.example.test/mcp',
+        description: 'Updated description',
+        listing: {
+          overview: 'Reviewed content',
+          integration: {
+            url: 'https://public.example.com/mcp',
+            transport: 'streamable-http' as const,
+            authentication: 'Use your own key',
+          },
+        },
+      },
+    };
+    const catalog = () =>
+      methods.getMCPPublicationCatalog({ publisher: scope.publisher, tenantId });
+    const revisions = await Promise.all([
+      methods.submitMCPPublication(scope, next),
+      methods.submitMCPPublication(scope, next),
+    ]);
+    const pending = revisions.find(Boolean);
+    if (!pending) throw new Error('Expected a version application');
+    expect(revisions.filter(Boolean)).toHaveLength(1);
+    expect(await methods.getMCPReview(tenantId, pending.id)).toMatchObject({
+      status: 'pending',
+      replaces: 1,
+      publisherName: 'Original Publisher',
+    });
+    expect(await methods.getMCPPublicationStatus(scope)).toEqual({
+      pending,
+      published: { version: 1, serverName: first.platform.serverName },
+    });
+    expect((await catalog()).entries?.[id]).toEqual({
+      publisherName: 'Original Publisher',
+      title: config.title,
+    });
+    await methods.reviewMCPPublication({
+      ...review,
+      id: pending.id,
+      decision: { status: 'rejected' },
+    });
+    expect(await methods.getMCPPublicationStatus(scope)).toMatchObject({
+      pending: null,
+      review: { status: 'rejected' },
+      published: { version: 1 },
+    });
+    const withdrawn = await methods.submitMCPPublication(scope, next);
+    expect(await methods.withdrawMCPPublication(scope, withdrawn!.id)).toBe(true);
+    const saved = await methods.submitMCPPublication(scope, next);
+    if (!saved) throw new Error('Expected a resubmitted version');
+    const results = await Promise.all([approve(saved.id), approve(saved.id)]);
+    expect(results).toContainEqual({ ok: true, platform: first.platform });
+    expect(results).toContainEqual({ ok: false, code: 'not_pending' });
+    expect(await methods.getMCPPublicationStatus(scope)).toMatchObject({
+      published: { version: 2 },
+    });
+    expect(await catalog()).toMatchObject({
+      listed: [id],
+      entries: {
+        [id]: {
+          publisherName: 'Original Publisher',
+          description: next.config.description,
+          listing: next.config.listing,
+        },
+      },
+    });
+    expect(JSON.stringify(await catalog())).not.toContain(next.config.url);
+    expect(await mongoose.models.MCPServer.findById(id).lean()).toMatchObject({
+      config: next.config,
+      credentialRevision: saved.id,
+    });
+    expect(await mongoose.models.AclEntry.countDocuments({ resourceId: id })).toBe(1);
   });
 });
 

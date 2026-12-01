@@ -60,7 +60,7 @@ function isAdmittedDefinition(flow: MCPOAuthFlowServer, config: t.ParsedServerCo
   if (flow.serverGeneration) {
     return getMCPServerGeneration(config) === flow.serverGeneration;
   }
-  return config.url === flow.serverUrl;
+  return !config.credentialRevision && config.url === flow.serverUrl;
 }
 
 /**

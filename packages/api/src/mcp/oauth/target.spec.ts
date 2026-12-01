@@ -28,6 +28,23 @@ function resolve(deps: MCPOAuthTargetDeps, flow: MCPOAuthFlowServer, serverName 
 }
 
 describe('resolveMCPOAuthTarget', () => {
+  it('refuses an earlier credential version even when the upstream URL matches again', async () => {
+    const config = { dbId: 'copy', type: 'streamable-http', url: URL } as const;
+    const current = { ...config, credentialRevision: 'v3' };
+    const deps = createDeps({ configs: { docs: current } });
+    for (const flow of [
+      { serverUrl: URL },
+      { serverGeneration: getMCPServerGeneration({ ...config, credentialRevision: 'v1' }) },
+    ]) {
+      await expect(resolve(deps, { ...flow, serverName: 'docs' })).resolves.toEqual({
+        ok: false,
+        error: { code: 'server_changed' },
+      });
+    }
+    await expect(
+      resolve(deps, { serverGeneration: getMCPServerGeneration(current) }),
+    ).resolves.toMatchObject({ ok: true });
+  });
   it("reads the principal's config strictly, with the identity the caller loaded", async () => {
     const deps = createDeps({ configs: { docs: { type: 'streamable-http', url: URL } } });
 

@@ -144,6 +144,7 @@ export function useMcpCatalog(observeToolAuthorization: boolean) {
     availableMCPServers,
     availableMCPServersMap,
     mcpServersMap,
+    connectionViews,
     mcpToolsLoading,
     serversLoading,
     serversError,

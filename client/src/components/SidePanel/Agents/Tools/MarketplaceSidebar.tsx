@@ -138,10 +138,12 @@ function useCreateItems({ onCreateNew, canCreateAction }: MarketplaceSidebarProp
     permission: Permissions.CREATE,
   });
   return useMemo(() => {
-    const items: Array<{ label: string; icon: ReactNode; onClick: () => void }> = [];
+    const items: Array<{ label: string; single: string; icon: ReactNode; onClick: () => void }> =
+      [];
     if (hasMcpCreateAccess) {
       items.push({
         label: localize('com_ui_tools_kind_mcp'),
+        single: localize('com_ui_hub_new_mcp'),
         icon: <Server className="size-4" aria-hidden="true" />,
         onClick: () => onCreateNew?.('mcp'),
       });
@@ -149,6 +151,7 @@ function useCreateItems({ onCreateNew, canCreateAction }: MarketplaceSidebarProp
     if (canCreateAction) {
       items.push({
         label: localize('com_ui_tools_kind_actions'),
+        single: localize('com_ui_tools_new_action'),
         icon: <Workflow className="size-4" aria-hidden="true" />,
         onClick: () => onCreateNew?.('action'),
       });
@@ -230,7 +233,19 @@ export default function MarketplaceSidebar(props: MarketplaceSidebarProps) {
         {localize('com_ui_tools_marketplace')}
       </h2>
 
-      {createItems.length > 0 && (
+      {createItems.length === 1 && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-1 mb-2 w-full justify-center gap-1.5"
+          onClick={createItems[0].onClick}
+        >
+          <Plus className="size-4" aria-hidden="true" />
+          <span className="truncate">{createItems[0].single}</span>
+        </Button>
+      )}
+      {createItems.length > 1 && (
         <DropdownPopup
           portal={true}
           mountByState={true}
@@ -301,7 +316,19 @@ export function MarketplaceFilterBar(props: MarketplaceSidebarProps) {
       )}
       aria-label={localize('com_ui_tools_marketplace')}
     >
-      {createItems.length > 0 && (
+      {createItems.length === 1 && (
+        <Button
+          type="button"
+          variant="outline"
+          size="bare"
+          className="touch:size-theme-control-touch h-8 w-8 shrink-0"
+          aria-label={createItems[0].single}
+          onClick={createItems[0].onClick}
+        >
+          <Plus className="size-4" aria-hidden="true" />
+        </Button>
+      )}
+      {createItems.length > 1 && (
         <DropdownPopup
           portal={true}
           mountByState={true}

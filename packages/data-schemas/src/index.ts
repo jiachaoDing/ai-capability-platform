@@ -214,6 +214,7 @@ export * from './postgres/import';
 export * from './postgres/mongo';
 
 export { migrateMCPReservationIndex } from './migrations/mcpReservations';
+export { migrateMCPPublicationIndex } from './migrations/mcpPublications';
 
 export { repairAuthorizationDuplicates } from './migrations/authorization';
 

@@ -1,7 +1,12 @@
 import express from 'express';
 import request from 'supertest';
+import { once } from 'node:events';
 import { SystemRoles } from 'librechat-data-provider';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { tenantStorage, TransactionUnavailableError } from '@librechat/data-schemas';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { MCPReviewDetail } from 'librechat-data-provider';
 import {
   createMCPPublicationHandler,
@@ -44,10 +49,128 @@ function fixture(role = SystemRoles.ADMIN, tenantId = 'tenant-a', requestTenant 
   app.get('/review/:application', createMCPReviewHandler('detail', deps));
   app.post('/review/:application', createMCPReviewHandler('review', deps));
   app.get('/publications', createMCPPublicationHandler('catalog', storage));
+  app.post('/publications/:source', createMCPPublicationHandler('submit', storage));
   return { app, detail, ...deps };
 }
 
 describe('MCP publication catalog', () => {
+  it('requires listing copy only when submitting for review', async () => {
+    const { app, storage } = fixture(SystemRoles.USER);
+    const route = `/publications/${application}`;
+    storage.findMCPPublicationSource.mockResolvedValue({ serverName: 'private', config: server });
+    await request(app)
+      .post(route)
+      .expect(422, {
+        code: 'mcp_publish_missing_listing',
+        fields: ['description', 'overview'],
+      });
+    expect(storage.submitMCPPublication).not.toHaveBeenCalled();
+    storage.findMCPPublicationSource.mockResolvedValue({
+      serverName: 'private',
+      config: {
+        ...server,
+        description: 'Short description',
+        listing: { overview: 'Details' },
+      },
+    });
+    storage.submitMCPPublication.mockResolvedValue({
+      id: application,
+      submittedAt: new Date().toISOString(),
+    });
+    await request(app).post(route).expect(201);
+    expect(storage.submitMCPPublication).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        config: expect.objectContaining({ listing: { overview: 'Details' } }),
+      }),
+    );
+  });
+
+  it.each([
+    'http://example.com/mcp',
+    'https://127.0.0.1/mcp',
+    'https://mcp.internal/',
+    'https://user:password@example.com/mcp',
+    'https://example.com/mcp?key=value',
+    'https://example.com/mcp#private',
+    'https://example.com/mcp/${KEY}',
+  ])('refuses unsafe public listing addresses (%s)', (url) => {
+    expect(
+      createMCPPublicationSnapshot('private', {
+        ...server,
+        listing: {
+          integration: {
+            url,
+            transport: 'streamable-http',
+            authentication: 'Obtain a provider key',
+          },
+        },
+      }),
+    ).toEqual({ code: 'mcp_publish_unsupported_config' });
+  });
+
+  it('uses approved integration details in an independent MCP client', async () => {
+    const result = createMCPPublicationSnapshot('private', {
+      ...server,
+      listing: {
+        integration: {
+          url: 'https://provider.example.com/mcp',
+          transport: 'streamable-http',
+          authentication: 'Use your provider key',
+        },
+      },
+    });
+    if ('code' in result || !result.snapshot.config.listing?.integration) {
+      throw new Error('Expected connection details inside the approved snapshot');
+    }
+    const config = result.snapshot.config.listing.integration;
+    const provider = new McpServer({ name: 'provider', version: '1' });
+    provider.registerTool('status', { description: 'Provider status' }, () => ({
+      content: [{ type: 'text', text: 'ready' }],
+    }));
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: () => 'test-session',
+      enableJsonResponse: true,
+    });
+    await provider.connect(transport);
+    const endpoint = express();
+    endpoint.use(express.json());
+    endpoint.all('/mcp', async (req, res) => {
+      if (req.header('Authorization') !== 'Bearer consumer-fixture-key') {
+        res.sendStatus(401);
+        return;
+      }
+      await transport.handleRequest(req, res, req.body);
+    });
+    const listener = endpoint.listen(0, '127.0.0.1');
+    await once(listener, 'listening');
+    const address = listener.address();
+    if (!address || typeof address === 'string') throw new Error('Expected a local fixture port');
+    const client = new Client({ name: 'external-agent', version: '1' });
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL(config.url), {
+          requestInit: { headers: { Authorization: 'Bearer consumer-fixture-key' } },
+          fetch: (url, options) => {
+            const requested = new URL(String(url));
+            expect(requested.origin).toBe('https://provider.example.com');
+            return fetch(`http://127.0.0.1:${address.port}${requested.pathname}`, options);
+          },
+        }),
+      );
+      expect((await client.listTools()).tools).toEqual([
+        expect.objectContaining({ name: 'status' }),
+      ]);
+      expect(await client.callTool({ name: 'status', arguments: {} })).toMatchObject({
+        content: [{ type: 'text', text: 'ready' }],
+      });
+    } finally {
+      await client.close();
+      await provider.close();
+      listener.closeAllConnections();
+      await new Promise<void>((resolve) => listener.close(() => resolve()));
+    }
+  });
   it('uses the signed-in publisher and tenant for a regular user', async () => {
     const { app, storage } = fixture(SystemRoles.USER);
     const catalog = { listed: ['a'.repeat(24)], originals: { ['b'.repeat(24)]: 'pending' } };

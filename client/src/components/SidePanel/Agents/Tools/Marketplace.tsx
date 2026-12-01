@@ -24,7 +24,8 @@ interface Props {
   loading?: boolean;
   retry?: () => void;
   review?: { count?: number; content: ReactNode };
-  renderDetail: (
+  renderCard?: (item: AgentItem, favorite: boolean, toggle: () => void) => ReactNode;
+  renderDetail?: (
     item: AgentItem | null,
     close: () => void,
     trigger: RefObject<HTMLElement>,
@@ -43,6 +44,7 @@ export default function Marketplace({
   loading,
   retry,
   review,
+  renderCard,
   renderDetail,
 }: Props) {
   const localize = useLocalize();
@@ -182,6 +184,7 @@ export default function Marketplace({
                     favoriteKeys={favoriteKeys}
                     onToggleFavorite={toggleFavorite}
                     statusFor={statusFor}
+                    renderCard={renderCard}
                   />
                 )}
               </>
@@ -189,7 +192,7 @@ export default function Marketplace({
           </div>
         </div>
       </div>
-      {renderDetail(detail, closeDetail, trigger)}
+      {renderDetail?.(detail, closeDetail, trigger)}
       <AddMcpServerDialog open={addMcpOpen} onOpenChange={setAddMcpOpen} />
     </>
   );

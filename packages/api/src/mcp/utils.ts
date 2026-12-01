@@ -758,6 +758,8 @@ export function redactServerSecrets(
     url: config.url,
     title: config.title,
     description: config.description,
+    ...((options?.canEdit || config.source === 'yaml' || config.source === 'config') &&
+      !config.publication && { listing: config.listing }),
     iconPath: config.iconPath,
     chatMenu: config.chatMenu,
     requiresOAuth: config.requiresOAuth,

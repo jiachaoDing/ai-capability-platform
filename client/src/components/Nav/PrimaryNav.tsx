@@ -17,7 +17,7 @@ export default function PrimaryNav({ inert }: { inert: boolean }) {
       inert={inert ? '' : undefined}
     >
       <Button asChild variant="nav" className="group">
-        <NavLink to="/capability-hub" end>
+        <NavLink to="/capability-hub">
           <span className={label}>{localize('com_ui_capability_hub')}</span>
         </NavLink>
       </Button>

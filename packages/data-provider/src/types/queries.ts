@@ -205,6 +205,8 @@ export type MCPTool = {
   name: string;
   pluginKey: string;
   description: string;
+  inputSchema?: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
   /** Raw upstream tool name when the model-facing key stripped a redundant
    *  server-name prefix — gates the agent editor's legacy id migration. */
   serverToolName?: string;
@@ -214,6 +216,7 @@ export type MCPServer = {
   name: string;
   icon: string;
   authenticated: boolean;
+  discoveryStatus?: 'ready' | 'unavailable';
   /** Passive discovery found that stored OAuth authorization must be renewed. */
   authorizationState?: 'reauth_required';
   /** Shared credential/catalog generation observed by passive discovery. */

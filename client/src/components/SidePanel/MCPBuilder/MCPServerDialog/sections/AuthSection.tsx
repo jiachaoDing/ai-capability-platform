@@ -109,7 +109,7 @@ export default function AuthSection({ isEditMode, serverName }: AuthSectionProps
         <Radio
           options={authTypeOptions}
           value={authType || AuthTypeEnum.None}
-          onChange={(val) => setValue('auth.auth_type', val as AuthTypeEnum)}
+          onChange={(val) => setValue('auth.auth_type', val as AuthTypeEnum, { shouldDirty: true })}
           fullWidth
           wrap
           disabled={isOboLockedReadOnly}
@@ -128,7 +128,9 @@ export default function AuthSection({ isEditMode, serverName }: AuthSectionProps
                   id="user_provides_key"
                   checked={apiKeySource === 'user'}
                   onCheckedChange={(checked) =>
-                    setValue('auth.api_key_source', checked ? 'user' : 'admin')
+                    setValue('auth.api_key_source', checked ? 'user' : 'admin', {
+                      shouldDirty: true,
+                    })
                   }
                   aria-labelledby="user_provides_key_label"
                 />
@@ -171,7 +173,9 @@ export default function AuthSection({ isEditMode, serverName }: AuthSectionProps
                   options={headerFormatOptions}
                   value={authorizationType || AuthorizationTypeEnum.Bearer}
                   onChange={(val) =>
-                    setValue('auth.api_key_authorization_type', val as AuthorizationTypeEnum)
+                    setValue('auth.api_key_authorization_type', val as AuthorizationTypeEnum, {
+                      shouldDirty: true,
+                    })
                   }
                   fullWidth
                   wrap

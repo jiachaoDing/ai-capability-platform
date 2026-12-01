@@ -119,21 +119,23 @@ describe('MarketplaceSidebar', () => {
       expect(onCreateNew).toHaveBeenCalledWith('mcp');
     });
 
-    test('hides the MCP entry without the MCP create permission', () => {
+    test('creates an action directly when it is the only option', () => {
       mockHasMcpCreateAccess = false;
-      render(<MarketplaceSidebar {...defaultProps} onCreateNew={jest.fn()} />);
-      expect(screen.getAllByTestId('create-item').map((el) => el.textContent)).toEqual([
-        'com_ui_tools_kind_actions',
-      ]);
+      const onCreateNew = jest.fn();
+      render(<MarketplaceSidebar {...defaultProps} onCreateNew={onCreateNew} />);
+      expect(screen.queryAllByTestId('create-item')).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: 'com_ui_tools_new_action' }));
+      expect(onCreateNew).toHaveBeenCalledWith('action');
     });
 
-    test('hides the Actions entry when the actions capability is disabled', () => {
+    test('creates an MCP server directly when actions are disabled', () => {
+      const onCreateNew = jest.fn();
       render(
-        <MarketplaceSidebar {...defaultProps} canCreateAction={false} onCreateNew={jest.fn()} />,
+        <MarketplaceSidebar {...defaultProps} canCreateAction={false} onCreateNew={onCreateNew} />,
       );
-      expect(screen.getAllByTestId('create-item').map((el) => el.textContent)).toEqual([
-        'com_ui_tools_kind_mcp',
-      ]);
+      expect(screen.queryAllByTestId('create-item')).toHaveLength(0);
+      fireEvent.click(screen.getByRole('button', { name: 'com_ui_hub_new_mcp' }));
+      expect(onCreateNew).toHaveBeenCalledWith('mcp');
     });
 
     test('hides the Create New button entirely when nothing can be created', () => {

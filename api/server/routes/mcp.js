@@ -16,6 +16,8 @@ const {
   createSafeUser,
   MCPOAuthHandler,
   MCPTokenStorage,
+  mcpCredentialServer,
+  scopeMCPTokenMethods,
   getMCPServerGeneration,
   setOAuthSession,
   PENDING_STALE_MS,
@@ -498,6 +500,8 @@ router.get('/:serverName/oauth/callback', async (req, res) => {
         );
       }
       const { oauthHeaders, recoveryPolicy } = target.value;
+      const revision = target.value.config.credentialRevision;
+      const storage = scopeMCPTokenMethods(db, serverName, revision);
       const rollbackStoredTokens = async (storedTokens) => {
         const storedMetadata = MCPOAuthHandler.buildStoredClientMetadata(
           flowState.metadata,
@@ -541,7 +545,7 @@ router.get('/:serverName/oauth/callback', async (req, res) => {
           userId: flowState.userId,
           serverName,
           deleteToken: async (filter) => {
-            await db.deleteTokens({
+            await storage.deleteTokens({
               ...filter,
               metadataCredentialSetId: storedTokens.credential_set_id,
             });
@@ -562,7 +566,7 @@ router.get('/:serverName/oauth/callback', async (req, res) => {
           try {
             const tokenFlowId = MCPOAuthHandler.generateTokenFlowId(
               flowState.userId,
-              serverName,
+              mcpCredentialServer(serverName, revision),
               flowState.tenantId,
             );
             storedTokens = await persistMCPAuthorizationTransaction(
@@ -578,10 +582,10 @@ router.get('/:serverName/oauth/callback', async (req, res) => {
                     userId: flowState.userId,
                     serverName,
                     tokens: candidateTokens,
-                    createToken: db.createToken,
-                    updateToken: db.updateToken,
-                    deleteTokens: db.deleteTokens,
-                    findToken: db.findToken,
+                    createToken: storage.createToken,
+                    updateToken: storage.updateToken,
+                    deleteTokens: storage.deleteTokens,
+                    findToken: storage.findToken,
                     clientInfo: flowState.clientInfo,
                     metadata: MCPOAuthHandler.buildStoredClientMetadata(
                       flowState.metadata,

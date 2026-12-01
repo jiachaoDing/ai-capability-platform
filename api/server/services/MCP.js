@@ -8,6 +8,7 @@ const {
   PENDING_STALE_MS,
   MCPOAuthHandler,
   MCPTokenStorage,
+  scopeMCPTokenMethods,
   isMCPDomainAllowed,
   splitMCPToolKey,
   normalizeServerName,
@@ -1699,7 +1700,7 @@ async function hasDurableMCPAuthorization(userId, serverName, config, runtimeCon
   return MCPTokenStorage.hasStoredAuthorization({
     userId,
     serverName,
-    findToken,
+    findToken: scopeMCPTokenMethods({ findToken }, serverName, config.credentialRevision).findToken,
     validateClientBinding: (clientInfo, storedMetadata) =>
       MCPOAuthHandler.assertStoredClientBinding(
         serverName,

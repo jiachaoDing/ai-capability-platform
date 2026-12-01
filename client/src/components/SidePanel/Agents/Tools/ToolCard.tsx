@@ -43,16 +43,20 @@ const KIND_LABEL_KEYS: Record<AgentItem['kind'], TranslationKeys> = {
 
 interface ItemIconProps {
   item: AgentItem;
-  size: 'sm' | 'md';
+  size: 'sm' | 'md' | 'lg';
 }
 
-function ItemIconView({ item, size }: ItemIconProps) {
+const ICON_SIZES = {
+  sm: { tile: 'h-9 w-9 rounded-lg text-sm', icon: 'h-[1.125rem] w-[1.125rem]' },
+  md: { tile: 'h-10 w-10 rounded-xl text-base', icon: 'h-[1.125rem] w-[1.125rem]' },
+  lg: { tile: 'h-14 w-14 rounded-2xl text-lg', icon: 'size-6' },
+} as const;
+
+export function ItemIconView({ item, size }: ItemIconProps) {
   const { Icon, colorClass, iconUrl } = getIconForItem(item);
   const [imgError, setImgError] = useState(false);
 
-  const tileClasses =
-    size === 'md' ? 'h-10 w-10 rounded-xl text-base' : 'h-9 w-9 rounded-lg text-sm';
-  const iconClasses = size === 'md' ? 'h-[1.125rem] w-[1.125rem]' : 'h-[1.125rem] w-[1.125rem]';
+  const { tile: tileClasses, icon: iconClasses } = ICON_SIZES[size];
 
   if (iconUrl && !imgError) {
     return (

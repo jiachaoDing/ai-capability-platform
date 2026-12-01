@@ -390,7 +390,7 @@ export function createMCPServerMethods(
   ): Promise<MCPServerDocument | null> {
     const MCPServer = mongoose.models.MCPServer as Model<MCPServerDocument>;
     return await MCPServer.findOneAndUpdate(
-      { serverName },
+      { serverName, publication: { $exists: false } },
       { $set: updateData },
       { new: true, runValidators: true },
     ).lean<MCPServerDocument>();

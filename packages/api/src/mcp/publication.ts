@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isDeepStrictEqual } from 'node:util';
 import {
   logger,
   getTenantId,
@@ -71,7 +72,9 @@ type Snapshot =
     };
 
 export function createMCPPublicationSnapshot(serverName: string, raw: unknown): Snapshot {
-  if (JSON.stringify(raw)?.match(reference)) {
+  const configValues =
+    raw && typeof raw === 'object' && 'listing' in raw ? { ...raw, listing: undefined } : raw;
+  if (JSON.stringify(configValues)?.match(reference)) {
     return { code: 'mcp_publish_unsafe_config' } as const;
   }
   const parsed = MCPOptionsSchema.safeParse(raw);
@@ -128,6 +131,15 @@ export function createMCPPublicationSnapshot(serverName: string, raw: unknown): 
   return { snapshot: { serverName, config } } as const;
 }
 
+function connection(config: MCPOptions) {
+  const { title, description, iconPath, listing, ...options } = config;
+  void title;
+  void description;
+  void iconPath;
+  void listing;
+  return options;
+}
+
 export function createMCPPublicationHandler(
   action: 'catalog' | 'query' | 'submit' | 'withdraw',
   storage: MCPPublicationMethods,
@@ -165,7 +177,7 @@ export function createMCPPublicationHandler(
           res.status(409).json({ code: 'mcp_publish_not_pending' });
           return;
         }
-        res.json({ pending: null });
+        res.json(await storage.getMCPPublicationStatus(scope));
         return;
       }
       const result = createMCPPublicationSnapshot(server.serverName, server.config);
@@ -173,15 +185,18 @@ export function createMCPPublicationHandler(
         res.status(422).json({ code: result.code });
         return;
       }
+      const { description, listing } = result.snapshot.config;
+      const fields = [
+        ...(!description?.trim() ? ['description'] : []),
+        ...(!listing?.overview?.trim() ? ['overview'] : []),
+      ];
+      if (fields.length) {
+        res.status(422).json({ code: 'mcp_publish_missing_listing', fields });
+        return;
+      }
       const pending = await storage.submitMCPPublication(scope, result.snapshot);
       if (!pending) {
-        const { review } = await storage.getMCPPublicationStatus(scope);
-        res.status(409).json({
-          code:
-            review?.status === 'approved'
-              ? 'mcp_publish_already_approved'
-              : 'mcp_publish_already_pending',
-        });
+        res.status(409).json({ code: 'mcp_publish_already_pending' });
         return;
       }
       res.status(201).json({ pending });
@@ -266,6 +281,8 @@ export function createMCPReviewHandler(
         tenantId,
         reviewer: user.id,
         decision: decision.data,
+        changesConnection: (previous, next) =>
+          !isDeepStrictEqual(connection(previous), connection(next)),
         reservedServerNames: [...names, ...names.map(normalizeServerName)],
         prepare: ({ serverName, config }) => {
           const snapshot = createMCPPublicationSnapshot(serverName, config);
@@ -273,7 +290,12 @@ export function createMCPReviewHandler(
         },
       });
       if (!result.ok) {
-        const status = { not_found: 404, not_pending: 409, invalid_snapshot: 422 }[result.code];
+        const status = {
+          not_found: 404,
+          not_pending: 409,
+          invalid_snapshot: 422,
+          platform_missing: 409,
+        }[result.code];
         res.status(status).json({ code: `mcp_review_${result.code}` });
         return;
       }

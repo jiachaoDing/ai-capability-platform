@@ -146,6 +146,8 @@
     "reset-terms": "node config/reset-terms.js",
     "migrate:mcp-reservations": "node config/migrate-mcp-reservations.js",
     "migrate:mcp-reservations:dry-run": "node config/migrate-mcp-reservations.js --dry-run",
+    "migrate:mcp-publications": "node config/migrate-mcp-publications.js",
+    "migrate:mcp-publications:dry-run": "node config/migrate-mcp-publications.js --dry-run",
     "migrate:tenant-indexes": "node config/migrate-tenant-indexes.js",
     "migrate:tenant-indexes:dry-run": "node config/migrate-tenant-indexes.js --dry-run",
     "migrate:terms-timestamp": "node config/migrate-terms-timestamp.js",

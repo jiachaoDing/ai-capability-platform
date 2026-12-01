@@ -33,7 +33,7 @@ export default function BasicInfoSection() {
       return;
     }
     setIconRejected(false);
-    setValue('icon', dataUri);
+    setValue('icon', dataUri, { shouldDirty: true });
   };
 
   const handleIconChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -111,14 +111,21 @@ export default function BasicInfoSection() {
       {/* Description */}
       <div className="space-y-1.5">
         <Label htmlFor="mcp-description" className="text-sm font-medium">
-          {localize('com_ui_description')}{' '}
+          {localize('com_ui_hub_short_description')}{' '}
           <span className="text-text-secondary text-xs">{localize('com_ui_optional')}</span>
         </Label>
         <Textarea
           id="mcp-description"
           placeholder={localize('com_agents_mcp_description_placeholder')}
+          aria-invalid={Boolean(errors.description)}
+          aria-describedby={errors.description ? 'mcp-description-error' : undefined}
           {...register('description')}
         />
+        {errors.description && (
+          <p id="mcp-description-error" className="text-text-destructive text-xs">
+            {errors.description.message}
+          </p>
+        )}
       </div>
     </div>
   );

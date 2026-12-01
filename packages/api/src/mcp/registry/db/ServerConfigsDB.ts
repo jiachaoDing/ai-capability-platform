@@ -20,6 +20,7 @@ import { requireApiKeyReentryForRebinding } from '~/mcp/registry/reentry';
 import { normalizeLegacyHeaderMaps } from '~/mcp/registry/compat';
 import { AccessControlService } from '~/acl/accessControlService';
 import { isGeneratedUserApiKeyVariable } from '~/mcp/headers';
+import { scopeMCPUserVars } from '~/mcp/oauth/credential';
 
 /**
  * Regex patterns for credential/env placeholders that should not be allowed in user-provided configs.
@@ -582,10 +583,12 @@ export class ServerConfigsDB implements IServerConfigsRepositoryInterface {
       dbId: (serverDBDoc._id as Types.ObjectId).toString(),
       source: 'user',
       updatedAt: serverDBDoc.updatedAt?.getTime(),
+      ...(serverDBDoc.publication && { publication: String(serverDBDoc.publication) }),
+      ...(serverDBDoc.credentialRevision && { credentialRevision: serverDBDoc.credentialRevision }),
       ...(authorId ? { author: authorId } : {}),
     };
-    return sanitizeUserManagedOAuthConfig(
-      await this.decryptConfig(normalizeLegacyHeaderMaps(config)),
+    return scopeMCPUserVars(
+      sanitizeUserManagedOAuthConfig(await this.decryptConfig(normalizeLegacyHeaderMaps(config))),
     );
   }
 

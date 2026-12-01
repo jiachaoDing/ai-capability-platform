@@ -4274,6 +4274,44 @@ describe('MCP Routes', () => {
   });
 
   describe('GET /tools', () => {
+    it('scopes schema discovery to one accessible MCP and excludes unrelated catalogs', async () => {
+      const { Constants } = require('librechat-data-provider');
+      const pluginKey = `search${Constants.mcp_delimiter}selected`;
+      const serverConfig = { type: 'sse', url: 'https://example.com/sse' };
+      const inputSchema = { type: 'object', properties: { text: { type: 'string' } } };
+      const outputSchema = { type: 'object', properties: { matches: { type: 'number' } } };
+      mockResolveAllMcpConfigs.mockResolvedValue({
+        selected: serverConfig,
+        unrelated: serverConfig,
+      });
+      mockLoadMCPServerCatalogs.mockResolvedValueOnce({
+        serverTools: new Map([
+          [
+            'selected',
+            {
+              [pluginKey]: {
+                function: { description: 'Search', parameters: inputSchema },
+                outputSchema,
+              },
+            },
+          ],
+        ]),
+        serversWithoutTools: [],
+      });
+      const response = await request(app).get('/api/mcp/tools?server=selected').expect(200);
+      expect(Object.keys(response.body.servers)).toEqual(['selected']);
+      expect(response.body.servers.selected.tools).toEqual([
+        { name: 'search', pluginKey, description: 'Search', inputSchema, outputSchema },
+      ]);
+      expect(mockLoadMCPServerCatalogs).toHaveBeenCalledWith(
+        expect.objectContaining({
+          servers: [{ serverName: 'selected', serverConfig }],
+        }),
+      );
+      await request(app).get('/api/mcp/tools?server=hidden').expect(200, { servers: {} });
+      expect(mockLoadMCPServerCatalogs).toHaveBeenCalledTimes(1);
+    });
+
     it('should deny MCP tools when user lacks MCP server use permission', async () => {
       mockMCPUseAllowed = false;
 

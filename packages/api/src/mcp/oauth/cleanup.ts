@@ -5,6 +5,7 @@ import type { FlowStateManager } from '~/flow/manager';
 import type { ParsedServerConfig } from '~/mcp/types';
 import type { MCPOAuthTokens } from './types';
 import { getMCPAppToolsPublicationGeneration } from '~/mcp/toolsChanged';
+import { mcpCredentialServer, scopeMCPTokenMethods } from './credential';
 import { getMCPOAuthLeaseId, MCPTokenStorage } from './tokens';
 import { MCPOAuthHandler } from './handler';
 import { isOAuthServer } from '~/mcp/utils';
@@ -270,6 +271,7 @@ interface ClearStateParams {
   tokenSnapshot?: Map<string, string>;
   /** Rethrows a failed token delete after flow state is cleared. */
   strict?: boolean;
+  credentialRevision?: string;
 }
 
 const oauthTokenKeys = (serverName: string) => {
@@ -289,9 +291,11 @@ export async function clearStoredMCPOAuthState({
   credentialSetId,
   tokenSnapshot,
   strict = false,
+  credentialRevision,
 }: ClearStateParams): Promise<void> {
   let tokenDeleteError: unknown;
   try {
+    const storage = scopeMCPTokenMethods(dependencies, serverName, credentialRevision);
     await dependencies.tokenStorage.deleteUserTokens({
       userId,
       serverName,
@@ -300,7 +304,7 @@ export async function clearStoredMCPOAuthState({
         if (tokenSnapshot && !snapshotToken) {
           return;
         }
-        await dependencies.deleteTokens({
+        await storage.deleteTokens({
           ...filter,
           ...(snapshotToken && { token: snapshotToken }),
           ...(!tokenSnapshot &&
@@ -319,6 +323,18 @@ export async function clearStoredMCPOAuthState({
   const tenantId = getTenantId();
   const baseFlowId = dependencies.oauthHandler.generateFlowId(userId, serverName);
   const flowDeletes = [
+    ...(credentialRevision
+      ? [
+          [
+            dependencies.oauthHandler.generateTokenFlowId(
+              userId,
+              mcpCredentialServer(serverName, credentialRevision),
+              tenantId,
+            ),
+            'mcp_get_tokens',
+          ] as [string, string],
+        ]
+      : []),
     [dependencies.oauthHandler.generateTokenFlowId(userId, serverName, tenantId), 'mcp_get_tokens'],
     [dependencies.oauthHandler.generateFlowId(userId, serverName, tenantId), 'mcp_get_tokens'],
     [baseFlowId, 'mcp_get_tokens'],
@@ -436,6 +452,12 @@ async function cleanupMCPServerOAuthWithFenceHeld({
 }: UninstallParams): Promise<void> {
   const strict = teardown?.strictRevocation === true;
   const serverName = pluginKey.replace(Constants.mcp_prefix, '');
+  const serverConfig =
+    serverConfigOverride ??
+    (await dependencies.getServerConfig(serverName, userId)) ??
+    appConfig?.mcpServers?.[serverName];
+  const revision = (serverConfig as ParsedServerConfig | undefined)?.credentialRevision;
+  const { findToken } = scopeMCPTokenMethods(dependencies, serverName, revision);
   /** Snapshot exact encrypted values before cancelling the flow. Later cleanup can then remove
    * this authorization without matching credentials written by a replacement attempt. */
   const tokenKeys = oauthTokenKeys(serverName);
@@ -456,13 +478,11 @@ async function cleanupMCPServerOAuthWithFenceHeld({
   /** The client record is the credential-set commit marker. Bookending the remaining reads with
    * it prevents teardown from combining records on opposite sides of a concurrent callback. */
   for (let attempt = 0; attempt < 3; attempt++) {
-    const clientBefore = await dependencies.findToken({ userId, ...clientTokenKey });
+    const clientBefore = await findToken({ userId, ...clientTokenKey });
     const remainingRecords = await Promise.all(
-      tokenKeys
-        .slice(1)
-        .map(async (key) => [key, await dependencies.findToken({ userId, ...key })] as const),
+      tokenKeys.slice(1).map(async (key) => [key, await findToken({ userId, ...key })] as const),
     );
-    const clientAfter = await dependencies.findToken({ userId, ...clientTokenKey });
+    const clientAfter = await findToken({ userId, ...clientTokenKey });
     const candidate = new Map<string, TokenRecord>([
       [`${clientTokenKey.type}:${clientTokenKey.identifier}`, clientAfter],
       ...remainingRecords.map(
@@ -510,10 +530,6 @@ async function cleanupMCPServerOAuthWithFenceHeld({
     }
     return tokenRecords.get(`${query.type}:${query.identifier}`) ?? null;
   };
-  const serverConfig =
-    serverConfigOverride ??
-    (await dependencies.getServerConfig(serverName, userId)) ??
-    appConfig?.mcpServers?.[serverName];
   const oauthServer = serverConfigOverride
     ? isOAuthServer(serverConfigOverride)
     : await dependencies.isRegisteredOAuthServer(serverName, userId);
@@ -586,6 +602,7 @@ async function cleanupMCPServerOAuthWithFenceHeld({
       serverName,
       dependencies,
       skipOAuthFlows: true,
+      credentialRevision: revision,
       tokenSnapshot,
       strict,
     });
@@ -598,6 +615,7 @@ async function cleanupMCPServerOAuthWithFenceHeld({
       serverName,
       dependencies,
       skipOAuthFlows: true,
+      credentialRevision: revision,
       tokenSnapshot,
       strict,
     });
@@ -623,6 +641,7 @@ async function cleanupMCPServerOAuthWithFenceHeld({
       serverName,
       dependencies,
       skipOAuthFlows: true,
+      credentialRevision: revision,
       credentialSetId: typeof credentialSetId === 'string' ? credentialSetId : null,
       tokenSnapshot,
       strict,
@@ -675,6 +694,7 @@ async function cleanupMCPServerOAuthWithFenceHeld({
     serverName,
     dependencies,
     skipOAuthFlows: true,
+    credentialRevision: revision,
     credentialSetId,
     tokenSnapshot,
     strict,

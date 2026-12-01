@@ -18,6 +18,7 @@ import { cn } from '~/utils';
 
 interface MCPServerCardProps {
   server: MCPServerDefinition;
+  system?: boolean;
   getServerStatusIconProps: (serverName: string) => MCPServerStatusIconProps;
   canCreateEditMCPs: boolean;
 }
@@ -32,6 +33,7 @@ interface MCPServerCardProps {
  */
 export default function MCPServerCard({
   server,
+  system = false,
   getServerStatusIconProps,
   canCreateEditMCPs,
 }: MCPServerCardProps) {
@@ -143,6 +145,11 @@ export default function MCPServerCard({
         {/* Server Info */}
         <div className="min-w-0 flex-1">
           <div className="text-text-primary truncate text-sm font-medium">{displayName}</div>
+          {system && (
+            <span className="text-text-secondary block text-xs">
+              {localize('com_ui_mcp_servers_system')}
+            </span>
+          )}
           {description && <p className="text-text-secondary truncate text-xs">{description}</p>}
         </div>
 

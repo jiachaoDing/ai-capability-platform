@@ -6,6 +6,7 @@ import { MCPServersRegistry } from '~/mcp/registry/MCPServersRegistry';
 import { OAuthReconnectionTracker } from './OAuthReconnectionTracker';
 import { STANDARD_MCP_CAPABILITY_PROFILE } from '~/mcp/capabilities';
 import { requiresEphemeralUserConnection } from '~/mcp/utils';
+import { scopeMCPTokenMethods } from './credential';
 import { FlowStateManager } from '~/flow/manager';
 import { MCPManager } from '~/mcp/MCPManager';
 
@@ -102,8 +103,9 @@ export class OAuthReconnectionManager {
 
     // 1. derive the servers to reconnect
     const serversToReconnect = [];
-    for (const serverName of await MCPServersRegistry.getInstance().getOAuthServers(userId)) {
-      const canReconnect = await this.canReconnect(userId, serverName);
+    const servers = await MCPServersRegistry.getInstance().getOAuthServerConfigs(userId);
+    for (const [serverName, config] of servers) {
+      const canReconnect = await this.canReconnect(userId, serverName, config.credentialRevision);
       if (canReconnect) {
         serversToReconnect.push(serverName);
       }
@@ -258,7 +260,7 @@ export class OAuthReconnectionManager {
     return this.reconnectionsTracker.getStats();
   }
 
-  private async canReconnect(userId: string, serverName: string) {
+  private async canReconnect(userId: string, serverName: string, credentialRevision?: string) {
     if (this.mcpManager == null) {
       return false;
     }
@@ -285,7 +287,8 @@ export class OAuthReconnectionManager {
     }
 
     // if the server has a valid (non-expired) access token, allow reconnect
-    const accessToken = await this.tokenMethods.findToken({
+    const { findToken } = scopeMCPTokenMethods(this.tokenMethods, serverName, credentialRevision);
+    const accessToken = await findToken({
       userId,
       type: 'mcp_oauth',
       identifier: `mcp:${serverName}`,
@@ -299,7 +302,7 @@ export class OAuthReconnectionManager {
     }
 
     // if the access token is expired or TTL-deleted, fall back to refresh token
-    const refreshToken = await this.tokenMethods.findToken({
+    const refreshToken = await findToken({
       userId,
       type: 'mcp_oauth',
       identifier: `mcp:${serverName}:refresh`,

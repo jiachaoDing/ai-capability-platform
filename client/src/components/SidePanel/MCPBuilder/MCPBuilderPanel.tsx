@@ -12,6 +12,7 @@ import {
   activateCatalog,
 } from '~/hooks';
 import { PanelFooter, PanelContent, PanelHeader } from '~/components/ui';
+import { useMCPPublicationCatalog } from '~/data-provider/MCP/queries';
 import MCPConfigDialog from '~/components/MCP/MCPConfigDialog';
 import MCPServerCardSkeleton from './MCPServerCardSkeleton';
 import { useMCPRefresh } from '~/hooks/MCP/useMCPRefresh';
@@ -35,9 +36,22 @@ export default function MCPBuilderPanel() {
     }
   }, [panelVisible]);
   const { user } = useAuthContext();
-  const { availableMCPServers, isLoading, getServerStatusIconProps, getConfigDialogProps } =
-    useMCPServerManager({ observeToolAuthorization: panelVisible });
+  const {
+    availableMCPServers,
+    availableMCPServersMap,
+    isLoading,
+    getServerStatusIconProps,
+    getConfigDialogProps,
+  } = useMCPServerManager({ observeToolAuthorization: panelVisible });
   useMCPRefresh({ enabled: panelVisible && !isLoading && availableMCPServers.length > 0 });
+
+  const hasUseAccess = useHasAccess({
+    permissionType: PermissionTypes.MCP_SERVERS,
+    permission: Permissions.USE,
+  });
+  const loadPublication =
+    panelVisible && hasUseAccess && availableMCPServers.some((server) => server.dbId != null);
+  const publication = useMCPPublicationCatalog(user, loadPublication);
 
   const hasCreateAccess = useHasAccess({
     permissionType: PermissionTypes.MCP_SERVERS,
@@ -115,8 +129,26 @@ export default function MCPBuilderPanel() {
         skeleton={<MCPServerCardSkeleton />}
         className="px-3 pb-3"
       >
+        {loadPublication && publication.isError && (
+          <div className="flex items-center gap-2 px-3 pb-2">
+            <p role="alert" className="text-text-secondary flex-1 text-xs">
+              {localize('com_ui_mcp_servers_publication_error')}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={publication.isFetching}
+              onClick={() => void publication.refetch()}
+            >
+              {localize('com_ui_retry')}
+            </Button>
+          </div>
+        )}
         <MCPServerList
           servers={filteredServers}
+          serversByName={availableMCPServersMap}
+          publication={hasUseAccess ? publication.data : undefined}
           getServerStatusIconProps={getServerStatusIconProps}
           isFiltered={searchQuery.trim().length > 0}
         />

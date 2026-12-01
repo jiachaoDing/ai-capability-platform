@@ -235,11 +235,49 @@ const DeclaredToolPropertySchema = z
   })
   .strict();
 
+const publicMCPUrl = z
+  .string()
+  .url()
+  .refine((value) => {
+    if (!URL.canParse(value)) {
+      return false;
+    }
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    return (
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      !/[?#]|\$\{|\{\{/.test(value) &&
+      /\.[a-z][a-z0-9-]*$/i.test(host) &&
+      !/\.(?:localhost|local|internal|lan|test|invalid|example|onion)$/i.test(host)
+    );
+  }, 'Enter a public HTTPS URL without credentials, query parameters, or a fragment.');
+
+export const MCPListingSchema = z
+  .object({
+    overview: z.string().trim().max(12000).optional(),
+    useCases: z.array(z.string().trim().min(1).max(1000)).max(12).optional(),
+    examples: z.array(z.string().trim().min(1).max(1000)).max(12).optional(),
+    integration: z
+      .object({
+        url: publicMCPUrl,
+        transport: z.enum(['streamable-http', 'sse']),
+        authentication: z.string().trim().min(1).max(2000),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+export type MCPListing = z.infer<typeof MCPListingSchema>;
+
 const BaseOptionsSchema = z.object({
   /** Display name for the MCP server */
   title: z.string().regex(MCP_SERVER_TITLE_PATTERN, MCP_SERVER_TITLE_ERROR).optional(),
   /** Description of the MCP server */
   description: z.string().optional(),
+  listing: MCPListingSchema.optional(),
   /**
    * Controls whether the MCP server is initialized during application startup.
    * - true (default): Server is initialized during app startup and included in app-level connections

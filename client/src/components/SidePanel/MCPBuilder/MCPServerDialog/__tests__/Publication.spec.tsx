@@ -82,7 +82,8 @@ it('shows the current application and the matching action outside the confirmati
     </QueryClientProvider>,
   );
   const action = await screen.findByRole('button', { name: 'com_ui_mcp_publish_withdraw' });
-  expect(screen.getByRole('status')).toHaveTextContent('com_ui_mcp_publish_pending');
+  expect(screen.getByRole('status')).toHaveTextContent('com_ui_hub_status_pending');
+  expect(screen.getByText('com_ui_hub_publish_pending_help')).toBeVisible();
   fireEvent.click(action);
   const dialog = screen.getByRole('dialog', { name: 'com_ui_mcp_publish_pending' });
   const confirm = within(dialog).getByRole('button', { name: 'com_ui_mcp_publish_withdraw' });
@@ -90,28 +91,30 @@ it('shows the current application and the matching action outside the confirmati
   fireEvent.click(confirm);
   expect(await within(dialog).findByText('com_ui_mcp_publish_submit')).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-  expect(screen.getByRole('status')).toHaveTextContent('com_ui_mcp_publish_idle');
-  const publish = screen.getByRole('button', { name: 'com_ui_mcp_publish' });
+  expect(screen.getByRole('status')).toHaveTextContent('com_ui_hub_status_draft');
+  const publish = screen.getByRole('button', { name: 'com_ui_mcp_publish_submit' });
   await waitFor(() => expect(publish).toHaveFocus());
 });
 
-it('keeps an approved application read-only and shows a rejected application with its reason', async () => {
+it('offers a new version on approved capabilities and shows rejection reasons', async () => {
   const query = jest.mocked(dataService.getMCPPublication);
-  query.mockImplementation(async (source) => ({
-    pending: null,
-    review:
-      source === 'published'
-        ? { status: 'approved' }
-        : { status: 'rejected', reason: 'Please add a description.' },
-  }));
+  query.mockImplementation(async (source) =>
+    source === 'published'
+      ? { pending: null, review: { status: 'approved' }, published: { version: 2 } }
+      : { pending: null, review: { status: 'rejected', reason: 'Please add a description.' } },
+  );
   render(
     <QueryClientProvider client={new QueryClient()}>
       <Publication source="published" user="owner" showStatus />
       <Publication source="rejected" user="owner" showStatus />
     </QueryClientProvider>,
   );
-  expect(await screen.findByText('com_ui_mcp_review_approved')).toBeInTheDocument();
-  expect(await screen.findByText('com_ui_mcp_review_rejected')).toBeInTheDocument();
+  await screen.findByRole('button', { name: 'com_ui_hub_publish_resubmit' });
+  const [published, rejected] = await screen.findAllByRole('status');
+  expect(published).toHaveTextContent('com_ui_hub_status_published');
+  expect(published).toHaveTextContent('com_ui_hub_version');
+  expect(screen.getByRole('button', { name: 'com_ui_hub_publish_revision' })).toBeEnabled();
+  expect(rejected).toHaveTextContent('com_ui_hub_status_rejected');
   expect(screen.getByText('com_ui_mcp_review_reason_value')).toBeInTheDocument();
-  expect(screen.getAllByRole('button', { name: 'com_ui_mcp_publish' })).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'com_ui_hub_publish_resubmit' })).toBeEnabled();
 });

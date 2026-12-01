@@ -163,8 +163,10 @@ const getMCPTools = async (req, res) => {
         `[getMCPTools] Skipping MCP server "${shadowedName}": its normalized name collides with an earlier configured server, making tool keys ambiguous. Rename one server to expose both.`,
       );
     }
+    const requested = typeof req.query?.server === 'string' ? req.query.server : undefined;
     const configuredServers = Object.keys(mcpConfig).filter(
-      (serverName) => !shadowedServers.has(serverName),
+      (serverName) =>
+        !shadowedServers.has(serverName) && (requested == null || serverName === requested),
     );
 
     if (!configuredServers.length) {
@@ -226,6 +228,7 @@ const getMCPTools = async (req, res) => {
           name: serverName,
           icon: serverConfig?.iconPath || '',
           authenticated: !reauthRequiredServers.has(serverName),
+          ...(requested != null && { discoveryStatus: serverTools ? 'ready' : 'unavailable' }),
           ...(reauthRequiredServers.has(serverName) && {
             authorizationState: 'reauth_required',
             authorizationGeneration: reauthRequiredGenerations.get(serverName),
@@ -263,6 +266,10 @@ const getMCPTools = async (req, res) => {
               name: toolName,
               pluginKey: toolKey,
               description: toolData.function.description || '',
+              ...(requested != null && {
+                inputSchema: toolData.function.parameters,
+                outputSchema: toolData.outputSchema,
+              }),
               /** Upstream identity for keys that stripped a redundant
                *  server-name prefix — the agent editor migrates legacy
                *  persisted ids only when this proves the same tool. */
@@ -392,7 +399,7 @@ function configHasObo(parsedConfig) {
  * (`url`, `proxy`, `headers`), change scopes (`obo`), or reroute auth (`oauth`,
  * `apiKey`, `customUserVars`) MUST stay locked.
  */
-const OBO_USER_EDITABLE_FIELDS = new Set(['title', 'description', 'iconPath']);
+const OBO_USER_EDITABLE_FIELDS = new Set(['title', 'description', 'iconPath', 'listing']);
 
 /**
  * Returns true when any non-allowlisted user-input field differs between the
@@ -567,6 +574,9 @@ const updateMCPServerController = async (req, res) => {
       undefined,
       { includeHidden: true },
     );
+    if (existingConfig?.publication) {
+      return res.status(409).json({ code: 'mcp_publish_use_revision' });
+    }
     if (configHasObo(existingConfig) && !(await callerCanConfigureObo(req))) {
       if (violatesOboLockdown(existingConfig, validation.data)) {
         logger.warn(

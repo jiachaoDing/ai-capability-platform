@@ -48,9 +48,14 @@ export function getMCPAppToolsPublicationGeneration(config: ParsedServerConfig):
       runtimeConfig = { ...runtimeConfig, requestHeaders: requestConfig.headers };
     }
   }
-  const parsedConfig = MCPOptionsSchema.parse(runtimeConfig) as StableConfigValue;
+  const parsedConfig = MCPOptionsSchema.parse({ ...runtimeConfig, listing: undefined }) as Record<
+    string,
+    StableConfigValue
+  >;
+  delete parsedConfig.listing;
   return createHash('sha256')
     .update(JSON.stringify(sortConfigValue(parsedConfig)))
+    .update(config.credentialRevision ? `:${config.credentialRevision}` : '')
     .digest('hex');
 }
 

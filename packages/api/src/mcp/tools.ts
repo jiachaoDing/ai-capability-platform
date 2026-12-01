@@ -72,7 +72,7 @@ export function createMCPStructuredTool(
 
 /** `_meta` carries the MCP Apps `ui.visibility` used to hide app-only tools from the model. */
 export type MCPToolInput = Pick<Tool, 'name' | 'description'> &
-  Partial<Pick<Tool, 'inputSchema' | '_meta'>>;
+  Partial<Pick<Tool, 'inputSchema' | 'outputSchema' | '_meta'>>;
 
 export interface MCPToolCacheDeps {
   getCachedTools: (options?: {
@@ -173,6 +173,9 @@ export function formatMCPServerTools(serverName: string, tools: MCPToolInput[]):
     };
     if (keyToolName !== tool.name) {
       entry.serverToolName = tool.name;
+    }
+    if (tool.outputSchema) {
+      entry.outputSchema = tool.outputSchema;
     }
     serverTools[name] = entry;
   }

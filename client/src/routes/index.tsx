@@ -15,7 +15,6 @@ import RouteErrorBoundary from './RouteErrorBoundary';
 import ChannelLinkRoute from './ChannelLinkRoute';
 import StartupLayout from './Layouts/Startup';
 import { codeSetupRoute } from './CodeSetup';
-import CapabilityHub from './CapabilityHub';
 import LoginLayout from './Layouts/Login';
 import dashboardRoutes from './Dashboard';
 import WithRum from '~/lib/rum/WithRum';
@@ -69,6 +68,9 @@ const loadSearch = () =>
 
 const loadMarketplace = () =>
   importWithRecovery(() => import('./Marketplace')).then((m) => ({ Component: m.default }));
+
+const loadCapabilityHub = () =>
+  importWithRecovery(() => import('./CapabilityHub')).then((m) => ({ Component: m.default }));
 
 const baseEl = document.querySelector('base');
 const baseHref = baseEl?.getAttribute('href') || '/';
@@ -164,8 +166,8 @@ export const router = createBrowserRouter(
                   element: <Navigate to="/c/new" replace={true} />,
                 },
                 {
-                  path: 'capability-hub',
-                  element: <CapabilityHub />,
+                  path: 'capability-hub/*',
+                  lazy: loadCapabilityHub,
                 },
                 {
                   path: 'c/:conversationId?',

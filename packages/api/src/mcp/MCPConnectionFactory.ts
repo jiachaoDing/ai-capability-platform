@@ -58,6 +58,7 @@ import {
 } from './openid';
 import { PENDING_STALE_MS, FlowStateNotFoundError, normalizeExpiresAt } from '~/flow/manager';
 import { createLazyOboUpstreamTokenProvider, awaitOboOperation } from '~/mcp/oauth/obo';
+import { mcpCredentialServer, scopeMCPTokenMethods } from './oauth/credential';
 import { invokeOAuthStart } from './oauth/publication';
 import { preProcessGraphTokens } from '~/utils/graph';
 import { isAbortError } from '~/utils/errors';
@@ -712,7 +713,9 @@ export class MCPConnectionFactory {
     if (options != null && 'useOAuth' in options) {
       this.useOAuth = true;
       this.flowManager = options.flowManager;
-      this.tokenMethods = options.tokenMethods;
+      this.tokenMethods =
+        options.tokenMethods &&
+        scopeMCPTokenMethods(options.tokenMethods, this.serverName, this.credentialRevision);
       this.oauthStart = options.oauthStart;
       this.oauthEnd = options.oauthEnd;
       this.returnOnOAuth = options.returnOnOAuth;
@@ -995,11 +998,20 @@ export class MCPConnectionFactory {
     return MCPOAuthHandler.generateFlowId(this.userId!, this.serverName, this.tenantId);
   }
 
+  private get credentialRevision(): string | undefined {
+    return (this.serverDefinition as t.ParsedServerConfig).credentialRevision;
+  }
+
   private getTokenFlowId(): string {
     // Before activation, keep joining legacy readers: splitting their flow would permit duplicate
     // redemption while some replicas still cannot take the coordination lease.
-    if (this.serverConfig.oauthRefreshCoordination !== true) return this.getBaseFlowId();
-    return MCPOAuthHandler.generateTokenFlowId(this.userId!, this.serverName, this.tenantId);
+    if (!this.credentialRevision && this.serverConfig.oauthRefreshCoordination !== true)
+      return this.getBaseFlowId();
+    return MCPOAuthHandler.generateTokenFlowId(
+      this.userId!,
+      mcpCredentialServer(this.serverName, this.credentialRevision),
+      this.tenantId,
+    );
   }
 
   private getOAuthBindingDigest(): string {
@@ -1014,6 +1026,7 @@ export class MCPConnectionFactory {
           oauth?.token_url,
           oauth?.token_exchange_method,
           oauth?.token_endpoint_auth_methods_supported,
+          ...(this.credentialRevision ? [this.credentialRevision] : []),
         ]),
       )
       .digest('base64url');
@@ -1499,10 +1512,12 @@ export class MCPConnectionFactory {
     }
     const flowManager = this.flowManager;
     // Both protocols remain valid cache readers across an enable/rollback transition.
-    const flowIds = new Set([
-      this.getBaseFlowId(),
-      MCPOAuthHandler.generateTokenFlowId(this.userId, this.serverName, this.tenantId),
-    ]);
+    const flowIds = this.credentialRevision
+      ? new Set([this.getTokenFlowId()])
+      : new Set([
+          this.getBaseFlowId(),
+          MCPOAuthHandler.generateTokenFlowId(this.userId, this.serverName, this.tenantId),
+        ]);
     await Promise.all(
       [...flowIds].map(async (flowId) => {
         try {

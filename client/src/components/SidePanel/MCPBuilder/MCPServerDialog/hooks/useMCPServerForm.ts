@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useCallback, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useToastContext } from '@librechat/client';
-import type { MCPServerCreateParams, TokenExchangeMethodEnum } from 'librechat-data-provider';
+import { MCPListingSchema } from 'librechat-data-provider';
+import type {
+  MCPServerCreateParams,
+  MCPServerDBObjectResponse,
+  TokenExchangeMethodEnum,
+} from 'librechat-data-provider';
+import type { FieldErrors, FieldPath } from 'react-hook-form';
 import type { MCPServerDefinition } from '~/hooks';
 import {
   useCreateMCPServerMutation,
@@ -50,6 +56,10 @@ export interface MCPServerFormData {
   title: string;
   description?: string;
   icon?: string;
+  overview: string;
+  useCases: { text: string }[];
+  examples: { text: string }[];
+  externalAccess: boolean;
   url: string;
   type: 'streamable-http' | 'sse';
   auth: AuthConfig;
@@ -58,11 +68,38 @@ export interface MCPServerFormData {
 
 interface UseMCPServerFormProps {
   server?: MCPServerDefinition | null;
-  onSuccess?: (serverName: string, isOAuth: boolean) => void;
+  /** Panel to open on, such as `publishing` when the caller came to manage a listing. */
+  tab?: string;
+  onSuccess?: (server: MCPServerDBObjectResponse, isOAuth: boolean) => void;
   onClose?: () => void;
 }
 
-export function useMCPServerForm({ server, onSuccess, onClose }: UseMCPServerFormProps) {
+function externalAuthentication(
+  auth: AuthConfig,
+  detectedOAuth: boolean,
+  localize: ReturnType<typeof useLocalize>,
+): string {
+  if (auth.auth_type === AuthTypeEnum.ServiceHttp) {
+    switch (auth.api_key_authorization_type) {
+      case AuthorizationTypeEnum.Basic:
+        return localize('com_ui_hub_external_auth_basic');
+      case AuthorizationTypeEnum.Custom: {
+        const header = auth.api_key_custom_header || 'X-Api-Key';
+        return /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(header)
+          ? localize('com_ui_hub_external_auth_header', { header })
+          : localize('com_ui_hub_external_auth_custom');
+      }
+      default:
+        return localize('com_ui_hub_external_auth_bearer');
+    }
+  }
+  if (auth.auth_type === AuthTypeEnum.OAuth || detectedOAuth) {
+    return localize('com_ui_hub_external_auth_oauth');
+  }
+  return localize('com_ui_hub_external_auth_provider');
+}
+
+export function useMCPServerForm({ server, tab: initial, onSuccess, onClose }: UseMCPServerFormProps) {
   const localize = useLocalize();
   const { showToast } = useToastContext();
 
@@ -74,6 +111,9 @@ export function useMCPServerForm({ server, onSuccess, onClose }: UseMCPServerFor
   // State
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [tab, setTab] = useState(
+    initial === 'connection' || initial === 'publishing' ? initial : 'general',
+  );
 
   // Check if editing existing server
   const isEditMode = !!server;
@@ -98,6 +138,10 @@ export function useMCPServerForm({ server, onSuccess, onClose }: UseMCPServerFor
         url: 'url' in server.config ? server.config.url : '',
         type: (server.config.type as 'streamable-http' | 'sse') || 'streamable-http',
         icon: server.config.iconPath || '',
+        overview: server.config.listing?.overview ?? '',
+        useCases: server.config.listing?.useCases?.map((text) => ({ text })) ?? [],
+        examples: server.config.listing?.examples?.map((text) => ({ text })) ?? [],
+        externalAccess: Boolean(server.config.listing?.integration),
         auth: {
           auth_type: authType,
           api_key: '', // Never pre-fill secrets
@@ -125,6 +169,10 @@ export function useMCPServerForm({ server, onSuccess, onClose }: UseMCPServerFor
       url: '',
       type: 'streamable-http',
       icon: '',
+      overview: '',
+      useCases: [],
+      examples: [],
+      externalAccess: false,
       auth: {
         auth_type: AuthTypeEnum.None,
         api_key: '',
@@ -181,14 +229,89 @@ export function useMCPServerForm({ server, onSuccess, onClose }: UseMCPServerFor
     reset(defaultValues);
   }, [reset, defaultValues]);
 
+  const focusField = (field: FieldPath<MCPServerFormData>, panel: string) => {
+    setTab(panel);
+    requestAnimationFrame(() => methods.setFocus(field));
+  };
+
+  const validatePublishing = (missing?: string[]) => {
+    const { description, overview } = getValues();
+    const fields = missing ?? [
+      ...(!description?.trim() ? ['description'] : []),
+      ...(!overview.trim() ? ['overview'] : []),
+    ];
+    for (const field of ['description', 'overview'] as const) {
+      if (fields.includes(field)) {
+        methods.setError(field, {
+          type: 'required',
+          message: localize('com_ui_hub_publish_required'),
+        });
+      }
+    }
+    if (fields.includes('description') || fields.includes('overview')) {
+      focusField(fields.includes('description') ? 'description' : 'overview', 'general');
+      return false;
+    }
+    return true;
+  };
+
+  const focusInvalid = (errors: FieldErrors<MCPServerFormData>) => {
+    if (errors.title) focusField('title', 'general');
+    else if (errors.url) focusField('url', 'connection');
+    else if (errors.trust) focusField('trust', 'connection');
+    else if (errors.auth) setTab('connection');
+  };
+
   // Handle form submission
   const onSubmit = methods.handleSubmit(async (formData: MCPServerFormData) => {
+    const url = normalizeUrl(formData.url);
+    const sameEndpoint =
+      url === normalizeUrl(defaultValues.url) && formData.type === defaultValues.type;
+    const { auth } = formData;
+    const sameAuth =
+      auth.auth_type === defaultValues.auth.auth_type &&
+      auth.api_key_authorization_type === defaultValues.auth.api_key_authorization_type &&
+      auth.api_key_custom_header === defaultValues.auth.api_key_custom_header;
+    const existing = server?.config.listing?.integration;
+    // Preserve prior public endpoints and onboarding instructions when the connection stays the same.
+    const integration =
+      sameEndpoint && sameAuth && existing
+        ? existing
+        : {
+            url,
+            transport: formData.type,
+            authentication: externalAuthentication(
+              auth,
+              sameEndpoint && Boolean(server?.config.requiresOAuth),
+              localize,
+            ),
+          };
+    const listing = MCPListingSchema.safeParse({
+      overview: formData.overview,
+      useCases: formData.useCases.map(({ text }) => text.trim()).filter(Boolean),
+      examples: formData.examples.map(({ text }) => text.trim()).filter(Boolean),
+      ...(formData.externalAccess && { integration }),
+    });
+    if (!listing.success) {
+      if (listing.error.issues.some(({ path }) => path[0] === 'integration')) {
+        methods.setError('url', {
+          type: 'validate',
+          message: localize('com_ui_hub_public_url_invalid'),
+        });
+        focusField('url', 'connection');
+      } else {
+        setTab('general');
+        showToast({ message: localize('com_ui_hub_listing_invalid'), status: 'error' });
+      }
+      return;
+    }
     setIsSubmitting(true);
     try {
       const config: Record<string, unknown> = {
         type: formData.type,
-        url: formData.url,
+        url,
         title: formData.title,
+        listing: listing.data,
         ...(formData.description && { description: formData.description }),
         ...(formData.icon && { iconPath: formData.icon }),
       };
@@ -233,7 +356,7 @@ export function useMCPServerForm({ server, onSuccess, onClose }: UseMCPServerFor
       });
 
       const isOAuth = formData.auth.auth_type === AuthTypeEnum.OAuth;
-      onSuccess?.(result.serverName, isOAuth && !server);
+      onSuccess?.(result, isOAuth && !server);
     } catch (error: unknown) {
       let errorMessage = localize('com_ui_error');
 
@@ -254,7 +377,7 @@ export function useMCPServerForm({ server, onSuccess, onClose }: UseMCPServerFor
     } finally {
       setIsSubmitting(false);
     }
-  });
+  }, focusInvalid);
 
   // Handle delete
   const handleDelete = useCallback(async () => {
@@ -302,5 +425,8 @@ export function useMCPServerForm({ server, onSuccess, onClose }: UseMCPServerFor
     handleDelete,
     resetForm,
     server,
+    tab,
+    setTab,
+    validatePublishing,
   };
 }

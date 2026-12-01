@@ -1,3 +1,5 @@
+import { MemoryRouter } from 'react-router-dom';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { dataService, QueryKeys, SystemRoles } from 'librechat-data-provider';
 import {
@@ -54,6 +56,8 @@ jest.mock('librechat-data-provider', () => {
       updateMCPServer: jest.fn(),
       deleteMCPServer: jest.fn(),
       getMCPPublicationCatalog: jest.fn(),
+      getMCPPublication: jest.fn(async () => ({ pending: null })),
+      getMCPTools: jest.fn(),
       listMCPReviews: jest.fn(),
       getMCPReview: jest.fn(),
       reviewMCPPublication: jest.fn(),
@@ -68,6 +72,7 @@ jest.mock('~/hooks', () => ({
   useHasAccess: () => true,
   useHasMemoryAccess: () => false,
   useToolFavorites: () => ({
+    isFavorite: (item: AgentItem) => item.id === 'weather',
     favoriteKeys: new Set([
       'mcp:weather',
       'mcp:original',
@@ -108,6 +113,7 @@ jest.mock('~/hooks/MCP/useMCPServerManager', () => {
 });
 
 jest.mock('~/hooks/MCP/useMCPRefresh', () => ({ useMCPRefresh: jest.fn() }));
+jest.mock('~/components/MCP/Connect', () => () => null);
 jest.mock('~/hooks/useCatalogWarmup', () => ({ useCatalogReady: () => true }));
 jest.mock('~/hooks/useLocalize', () => () => (key: string) => key);
 
@@ -157,12 +163,14 @@ jest.mock('~/components/SidePanel/Agents/Tools/ItemDialog/AddMcpServerDialog', (
     open ? <div role="dialog" aria-label="Create MCP" /> : null,
 }));
 
-function hub(servers = mockServers, catalog = publications) {
+function hub(servers = mockServers, catalog = publications, path = '/capability-hub') {
   const query = new QueryClient();
   query.setQueryData([QueryKeys.mcpServers], servers);
   query.setQueryData([QueryKeys.mcpPublicationCatalog, 'user', undefined], catalog);
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={query}>{children}</QueryClientProvider>
+    <QueryClientProvider client={query}>
+      <MemoryRouter initialEntries={[path]}>{children}</MemoryRouter>
+    </QueryClientProvider>
   );
   return { ...render(<CapabilityHub />, { wrapper }), wrapper };
 }
@@ -217,6 +225,11 @@ describe('Capability Hub', () => {
       const dialog = within(screen.getByRole('dialog', { name: 'Submitted Weather' }));
       expect(await dialog.findByText(/snapshot\.example\.test/)).toBeInTheDocument();
       expect(dialog.queryByText(/mcp\.example\.test/)).not.toBeInTheDocument();
+      expect(dialog.getByText('com_ui_mcp_review_new')).toBeVisible();
+      expect(dialog.getByText('com_ui_hub_access_none')).toBeVisible();
+      expect(dialog.queryByText(/"url"/)).not.toBeInTheDocument();
+      fireEvent.click(dialog.getByRole('button', { name: 'com_ui_mcp_review_raw' }));
+      expect(dialog.getByText(/"url"/)).toBeVisible();
       fireEvent.click(dialog.getByRole('button', { name: 'com_ui_approve' }));
       await waitFor(() =>
         expect(dataService.reviewMCPPublication).toHaveBeenCalledWith('application', {
@@ -298,9 +311,9 @@ describe('Capability Hub', () => {
     const mcp = screen.getByRole('button', { name: 'com_ui_tools_kind_mcp 1' });
     const actions = screen.getByRole('button', { name: 'com_ui_tools_kind_actions' });
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
-    expect(screen.getByRole('button', { name: /Weather MCP/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Weather MCP/ })).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: /Calendar MCP|Original MCP/ }),
+      screen.queryByRole('link', { name: /Calendar MCP|Original MCP/ }),
     ).not.toBeInTheDocument();
     fireEvent.click(actions);
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
@@ -321,11 +334,12 @@ describe('Capability Hub', () => {
       expect(screen.getByText('com_ui_tools_search_no_results')).toBeInTheDocument();
     }
     fireEvent.change(search, { target: { value: 'weather' } });
-    const card = screen.getByRole('button', { name: /Weather MCP/ });
+    const card = screen.getByRole('link', { name: /Weather MCP/ });
     expect(card).not.toHaveAttribute('aria-pressed');
     fireEvent.click(card);
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Weather MCP' })).getByText('Close'));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Weather MCP' })).toBeVisible();
+    fireEvent.click(screen.getByRole('link', { name: 'com_ui_capability_hub' }));
+    expect(search).toBeVisible();
     expect(search).toHaveValue('weather');
   });
 
@@ -354,37 +368,42 @@ describe('Capability Hub', () => {
     });
     expect(screen.getByRole('button', { name: 'com_ui_all_proper 3' })).toBeInTheDocument();
     const mcp = screen.getByRole('button', { name: 'com_ui_tools_kind_mcp 3' });
-    expect(screen.getByRole('button', { name: /YAML MCP/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Config MCP/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /YAML MCP/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Config MCP/ })).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: /Agent-only MCP|Calendar MCP|Original MCP/ }),
+      screen.queryByRole('link', { name: /Agent-only MCP|Calendar MCP|Original MCP/ }),
     ).not.toBeInTheDocument();
     fireEvent.click(mcp);
     const search = screen.getByRole('textbox', { name: 'com_ui_tools_marketplace_search' });
     fireEvent.change(search, { target: { value: 'operator-config' } });
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
-    expect(screen.getByRole('button', { name: /Config MCP/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Config MCP/ })).toBeInTheDocument();
     fireEvent.change(search, { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_tools_view_favorites' }));
-    expect(screen.getByRole('button', { name: /YAML MCP/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Original MCP/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /YAML MCP/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Original MCP/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_tools_view_made_by_you' }));
-    expect(screen.getByRole('button', { name: /Original MCP/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /YAML MCP|Config MCP/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Original MCP/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /YAML MCP|Config MCP/ })).not.toBeInTheDocument();
   });
 
   test('keeps Favorites scoped to the Hub catalog', () => {
     hub();
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_tools_view_favorites' }));
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
-    expect(screen.getByRole('button', { name: /Weather MCP/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Original MCP/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Weather MCP/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Original MCP/ })).not.toBeInTheDocument();
     expect(mockToggleFavorite).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'com_ui_unfavorite' }));
+    fireEvent.click(screen.getByRole('button', { name: /com_ui_unfavorite.*Weather MCP/ }));
+    expect(
+      screen.queryByRole('heading', { level: 1, name: 'Weather MCP' }),
+    ).not.toBeInTheDocument();
     expect(mockToggleFavorite).toHaveBeenCalledWith(expect.objectContaining({ id: 'weather' }));
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_tools_view_made_by_you' }));
-    expect(screen.getByRole('button', { name: /Original MCP/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'com_ui_unfavorite' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Original MCP/ })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /com_ui_unfavorite.*Original MCP/ }),
+    ).toBeInTheDocument();
   });
 
   test('shows only authored MCPs in Made by you and updates on create, edit, and delete', async () => {
@@ -405,16 +424,14 @@ describe('Capability Hub', () => {
     }));
     const { wrapper } = hub({ ...mockServers, shared }, catalog);
     expect(
-      screen.queryByRole('button', { name: /Shared MCP|Original MCP|Calendar MCP/ }),
+      screen.queryByRole('link', { name: /Shared MCP|Original MCP|Calendar MCP/ }),
     ).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_tools_view_made_by_you' }));
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: /Original MCP/ })).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: /Original MCP.*com_ui_mcp_review_approved/ }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: /Shared MCP|Calendar MCP|Weather MCP/ }),
+      screen.queryByRole('link', { name: /Shared MCP|Calendar MCP|Weather MCP/ }),
     ).not.toBeInTheDocument();
 
     const { result } = renderHook(
@@ -439,11 +456,9 @@ describe('Capability Hub', () => {
     await act(async () => {
       await result.current.create.mutateAsync({ config: { ...config, title: created.title } });
     });
-    expect(
-      await screen.findByRole('button', { name: /New MCP.*com_ui_mcp_publish_unpublished/ }),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /New MCP/ }));
-    expect(screen.getByRole('dialog', { name: 'New MCP' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /New MCP/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: /New MCP/ }));
+    expect(screen.getByRole('heading', { level: 1, name: 'New MCP' })).toBeInTheDocument();
 
     const updated = { ...created, title: 'Renamed MCP' };
     jest.mocked(dataService.updateMCPServer).mockResolvedValue(updated);
@@ -453,10 +468,11 @@ describe('Capability Hub', () => {
         data: { config: { ...config, title: updated.title } },
       });
     });
-    expect(await screen.findByRole('button', { name: /Renamed MCP/ })).toBeInTheDocument();
-    const detail = screen.getByRole('dialog', { name: 'Renamed MCP' });
-    fireEvent.click(within(detail).getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('button', { name: /New MCP/ })).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Renamed MCP' }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'com_ui_capability_hub' }));
+    expect(screen.queryByRole('link', { name: /New MCP/ })).not.toBeInTheDocument();
 
     jest.mocked(dataService.deleteMCPServer).mockResolvedValue({ success: true });
     await act(async () => {
@@ -468,7 +484,7 @@ describe('Capability Hub', () => {
     );
   });
 
-  test('shows pending and rejected statuses only on original cards', () => {
+  test('labels the publication state of capabilities the viewer made', () => {
     const servers: MCPServersListResponse = {
       ...mockServers,
       pending: { ...config, serverName: 'pending', dbId: 'pending', title: 'Pending MCP' },
@@ -488,26 +504,85 @@ describe('Capability Hub', () => {
     jest.mocked(dataService.getMCPPublicationCatalog).mockResolvedValue(catalog);
     hub(servers, catalog);
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByText(/com_ui_hub_status_/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_tools_view_made_by_you' }));
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    const card = (name: RegExp) => screen.getByRole('link', { name }).closest('article')!;
+    expect(within(card(/Pending MCP/)).getByText('com_ui_hub_status_pending')).toBeVisible();
+    expect(within(card(/Rejected MCP/)).getByText('com_ui_hub_status_rejected')).toBeVisible();
+    expect(within(card(/Original MCP/)).getByText('com_ui_hub_status_published')).toBeVisible();
     expect(
-      screen.getByRole('button', { name: /Pending MCP.*com_ui_mcp_publish_pending/ }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: /Rejected MCP.*com_ui_mcp_review_rejected/ }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: /Weather MCP|Off-market copy/ }),
+      screen.queryByRole('link', { name: /Weather MCP|Off-market copy/ }),
     ).not.toBeInTheDocument();
+  });
+
+  test('opens a direct link, renders the approved listing and loads tool schemas on activation', async () => {
+    const getTools = jest.mocked(dataService.getMCPTools);
+    getTools.mockClear().mockResolvedValue({
+      servers: {
+        weather: {
+          name: 'weather',
+          icon: '',
+          authenticated: true,
+          authConfig: [],
+          tools: [
+            {
+              name: 'forecast',
+              pluginKey: 'forecast',
+              description: 'Weather by city',
+              inputSchema: { properties: { city: { type: 'string' } } },
+              outputSchema: { properties: { temperature: { type: 'number' } } },
+            },
+          ],
+        },
+      },
+    });
+    const catalog: MCPPublicationCatalog = {
+      ...publications,
+      entries: {
+        copy: {
+          listing: {
+            overview: '**Detailed weather**\n\n<script>hidden</script>',
+            examples: ['Forecast Paris'],
+            integration: {
+              url: 'https://provider.example.com/mcp',
+              transport: 'streamable-http',
+              authentication: 'Use your provider key',
+            },
+          },
+        },
+      },
+    };
+    jest.mocked(dataService.getMCPPublicationCatalog).mockResolvedValue(catalog);
+    hub(mockServers, catalog, '/capability-hub/mcp/weather');
+    expect(screen.getByText('Detailed weather').tagName).toBe('STRONG');
+    expect(screen.queryByText('hidden')).not.toBeInTheDocument();
+    expect(document.querySelector('script')).toBeNull();
+    expect(screen.getByText('Forecast Paris')).toBeVisible();
+    expect(getTools).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'com_ui_hub_integration' }));
+    expect(screen.getByText('https://provider.example.com/mcp')).toBeVisible();
+    expect(screen.getByText('Use your provider key')).toBeVisible();
+    expect(screen.queryByText('https://mcp.example.test')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('tab', { name: 'com_ui_tools' }));
+    const tool = await screen.findByRole('button', { name: /forecast/ });
+    expect(getTools).toHaveBeenCalledWith('weather');
+    expect(screen.queryByText('city')).not.toBeInTheDocument();
+    await userEvent.click(tool);
+    expect(screen.getByText('city')).toBeVisible();
+    expect(screen.getByText('temperature')).toBeVisible();
+    expect(screen.getAllByText('string')[0]).toBeVisible();
   });
 
   test('offers MCP creation but no action tied to an Agent', () => {
     hub();
-    const options = within(screen.getByLabelText('creation options'));
+    expect(screen.queryByLabelText('creation options')).not.toBeInTheDocument();
     expect(
-      options.queryByRole('button', { name: 'com_ui_tools_kind_actions' }),
+      screen.queryByRole('button', { name: 'com_ui_tools_new_action' }),
     ).not.toBeInTheDocument();
-    fireEvent.click(options.getByRole('button', { name: 'com_ui_tools_kind_mcp' }));
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_hub_new_mcp' }));
     expect(screen.getByRole('dialog', { name: 'Create MCP' })).toBeInTheDocument();
   });
 

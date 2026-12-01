@@ -13,7 +13,7 @@ export default function TransportSection() {
   });
 
   const handleTransportChange = (value: string) => {
-    setValue('type', value as 'streamable-http' | 'sse');
+    setValue('type', value as 'streamable-http' | 'sse', { shouldDirty: true });
   };
 
   const transportOptions = useMemo(

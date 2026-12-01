@@ -83,7 +83,7 @@ function KeyboardShortcutsProvider() {
 }
 
 function RootLayout() {
-  const hasSidebar = !useMatch('/capability-hub');
+  const hasSidebar = !useMatch('/capability-hub/*');
   const [showTerms, setShowTerms] = useState(false);
   const [bannerHeight, setBannerHeight] = useState(0);
   /** Shared with the drawer so the two agree on the breakpoint-transition frame. */

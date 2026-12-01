@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Outlet, RouterProvider, createMemoryRouter } from 'react-router-dom';
-import CapabilityHub from '~/routes/CapabilityHub';
 import PrimaryNav from '../PrimaryNav';
+
+const hubTitle = 'Capability Hub';
 
 function setup(entry: string, basename = '/') {
   const router = createMemoryRouter(
@@ -16,7 +17,7 @@ function setup(entry: string, basename = '/') {
         ),
         children: [
           { path: 'c/:conversationId?', element: null },
-          { path: 'capability-hub', element: <CapabilityHub /> },
+          { path: 'capability-hub/*', element: <h1>{hubTitle}</h1> },
         ],
       },
     ],
@@ -48,7 +49,11 @@ it('switches from an existing chat to the Hub and back via browser history', asy
 });
 
 it('opens the existing new-chat route from a Hub deep link', () => {
-  const router = setup('/capability-hub');
+  const router = setup('/capability-hub/mcp/weather');
+  expect(screen.getByRole('link', { name: 'Capability Hub' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   const chat = screen.getByRole('link', { name: 'Chat' });
   expect(chat).toHaveAttribute('href', '/c/new');
 

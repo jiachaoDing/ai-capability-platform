@@ -1,5 +1,14 @@
 # Upgrading LibreChat
 
+## MCP publication versions
+
+Update all API replicas together before enabling version submissions. With the
+new packages built and older publication writers stopped, run
+`npm run migrate:mcp-publications -- --writers-upgraded` against the deployment
+database. The command verifies the one-pending-application constraint before
+switching indexes. Use `npm run migrate:mcp-publications:dry-run` to inspect index
+state. Existing approvals are read as version 1.
+
 ## Native-only web search after v0.8.8-rc2
 
 Since v0.8.8-rc3 (#15875), `WEB_SEARCH.USE` authorizes both LibreChat's

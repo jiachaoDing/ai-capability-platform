@@ -1,6 +1,7 @@
 import { Schema, Types } from 'mongoose';
 import {
   AccessRoleIds,
+  MCPListingSchema,
   PermissionBits,
   PrincipalType,
   ResourceType,
@@ -20,6 +21,7 @@ import type { AccessRoleMethods } from './accessRole';
 import type { MCPServerMethods } from './mcpServer';
 import type { AclEntryMethods } from './aclEntry';
 import { getTenantId, SYSTEM_TENANT_ID } from '~/config/tenantContext';
+import { pendingPublicationIndex } from '~/migrations/mcpPublications';
 import { withRequiredTransaction } from '~/utils/transactions';
 import { permissionBitSupersets } from './aclEntry';
 
@@ -40,6 +42,7 @@ interface Application {
   reviewedAt?: Date;
   reason?: string;
   platform?: { id: Types.ObjectId; serverName: string };
+  version?: number;
 }
 
 type Receipt = MCPPublicationResponse['pending'];
@@ -51,7 +54,7 @@ interface Source {
 type Tenant = Scope['tenantId'];
 type ReviewResult =
   | { ok: true; platform?: MCPReviewDetail['platform'] }
-  | { ok: false; code: 'not_found' | 'not_pending' | 'invalid_snapshot' };
+  | { ok: false; code: 'not_found' | 'not_pending' | 'invalid_snapshot' | 'platform_missing' };
 
 interface Review {
   id: string;
@@ -59,6 +62,7 @@ interface Review {
   reviewer: string;
   decision: MCPReviewDecision;
   prepare: (snapshot: Source) => MCPOptions | null;
+  changesConnection?: (previous: MCPOptions, next: MCPOptions) => boolean;
   reservedServerNames?: Iterable<string>;
 }
 
@@ -68,7 +72,7 @@ type Deps = Pick<MCPServerMethods, 'createMCPServer'> &
 
 const PAGE_SIZE = 20;
 const visibleStatuses: MCPReviewStatus[] = ['pending', 'approved', 'rejected'];
-const latestStatus = { status: 1, submittedAt: -1, _id: -1 } as const;
+const latestStatus = { submittedAt: -1, _id: -1 } as const;
 
 export interface MCPPublicationMethods {
   findMCPPublicationSource(scope: Scope): Promise<Source | null>;
@@ -100,11 +104,9 @@ export function createMCPPublicationMethods(
     reviewedAt: Date,
     reason: String,
     platform: { id: Schema.Types.ObjectId, serverName: String },
+    version: Number,
   });
-  schema.index(
-    { source: 1, tenantId: 1 },
-    { unique: true, partialFilterExpression: { status: { $in: ['pending', 'approved'] } } },
-  );
+  schema.index(pendingPublicationIndex.key, pendingPublicationIndex.options);
   schema.index({ tenantId: 1, status: 1, _id: -1 });
   const publications: Model<Application> =
     mongoose.models.MCPPublication ?? mongoose.model<Application>('MCPPublication', schema);
@@ -149,6 +151,7 @@ export function createMCPPublicationMethods(
       description: record.snapshot.config?.description,
       status: record.status as MCPReviewStatus,
       submittedAt: record.submittedAt.toISOString(),
+      ...(record.status === 'approved' && { version: record.version ?? 1 }),
     };
   }
 
@@ -169,18 +172,34 @@ export function createMCPPublicationMethods(
         : null;
     },
     async getMCPPublicationStatus(scope: Scope) {
-      const record = await publications
-        .findOne({ ...scope, status: { $in: visibleStatuses } })
-        .sort(latestStatus)
-        .select('status submittedAt reason')
-        .lean();
+      const [record, approved] = await Promise.all([
+        publications
+          .findOne({ ...scope, status: { $in: visibleStatuses } })
+          .sort({ submittedAt: -1, _id: -1 })
+          .select('status submittedAt reason')
+          .lean(),
+        publications
+          .findOne({ ...scope, status: 'approved' })
+          .sort({ version: -1, _id: -1 })
+          .select('version platform.serverName')
+          .lean(),
+      ]);
+      const live = approved?.platform?.serverName;
+      const version = approved
+        ? { published: { version: approved.version ?? 1, ...(live && { serverName: live }) } }
+        : undefined;
       if (record?.status === 'pending') {
         return {
           pending: { id: String(record._id), submittedAt: record.submittedAt.toISOString() },
+          ...version,
         };
       }
       if (record?.status === 'approved' || record?.status === 'rejected') {
-        return { pending: null, review: { status: record.status, reason: record.reason } };
+        return {
+          pending: null,
+          review: { status: record.status, reason: record.reason },
+          ...version,
+        };
       }
       return { pending: null };
     },
@@ -198,7 +217,7 @@ export function createMCPPublicationMethods(
               { publication: { $exists: true } },
             ],
           })
-          .select('serverName publication')
+          .select('serverName publication config.title config.description config.listing')
           .read('primary')
           .lean(),
         publications
@@ -206,7 +225,11 @@ export function createMCPPublicationMethods(
             tenantId,
             $or: [
               { publisher: publisherId, status: { $in: visibleStatuses } },
-              { status: 'approved', 'platform.id': { $exists: true } },
+              {
+                status: 'approved',
+                'platform.id': { $exists: true },
+                $or: [{ version: 1 }, { version: { $exists: false } }],
+              },
             ],
           })
           .select('publisher source status platform')
@@ -226,7 +249,7 @@ export function createMCPPublicationMethods(
         }
       }
 
-      const candidates: Types.ObjectId[] = [];
+      const candidates = new Map<string, Types.ObjectId>();
       for (const application of applications) {
         const { _id, source, status, platform } = application;
         const original = String(source);
@@ -246,25 +269,40 @@ export function createMCPPublicationMethods(
           String(copy.publication) === String(_id) &&
           copy.serverName === platform.serverName
         ) {
-          candidates.push(platform.id);
+          candidates.set(String(platform.id), application.publisher);
         }
       }
-      if (!candidates.length) {
+      if (!candidates.size) {
         return { originals, listed: [] };
       }
       const acl = mongoose.models.AclEntry as Model<IAclEntry>;
-      const listed = await acl
-        .find({
-          tenantId: partition,
-          resourceType: ResourceType.MCPSERVER,
-          resourceId: { $in: candidates },
-          principalType: PrincipalType.PUBLIC,
-          permBits: { $in: permissionBitSupersets(PermissionBits.VIEW) },
-          $or: [{ expiredAt: null }, { expiredAt: { $gt: new Date() } }],
-        })
-        .read('primary')
-        .distinct('resourceId');
-      return { originals, listed: listed.map(String) };
+      const [visible, names] = await Promise.all([
+        acl
+          .find({
+            tenantId: partition,
+            resourceType: ResourceType.MCPSERVER,
+            resourceId: { $in: [...candidates.keys()] },
+            principalType: PrincipalType.PUBLIC,
+            permBits: { $in: permissionBitSupersets(PermissionBits.VIEW) },
+            $or: [{ expiredAt: null }, { expiredAt: { $gt: new Date() } }],
+          })
+          .read('primary')
+          .distinct('resourceId'),
+        publisherNames(tenantId, [...candidates.values()]),
+      ]);
+      const listed = visible.map(String);
+      const entries: NonNullable<MCPPublicationCatalog['entries']> = {};
+      for (const id of listed) {
+        const config = copies.get(id)?.config;
+        const listing = MCPListingSchema.safeParse(config?.listing);
+        entries[id] = {
+          publisherName: names.get(String(candidates.get(id))) || undefined,
+          title: config?.title,
+          description: config?.description,
+          ...(listing.success && { listing: listing.data }),
+        };
+      }
+      return { originals, listed, ...(listed.length > 0 && { entries }) };
     },
     async submitMCPPublication(scope: Scope, snapshot: Source) {
       await ensureIndexes();
@@ -322,10 +360,30 @@ export function createMCPPublicationMethods(
       if (!record) {
         return null;
       }
+      const people = record.reviewer ? [record.publisher, record.reviewer] : [record.publisher];
+      const [names, previous] = await Promise.all([
+        publisherNames(tenantId, people),
+        record.status === 'approved'
+          ? null
+          : publications
+              .findOne({
+                source: record.source,
+                publisher: record.publisher,
+                tenantId,
+                status: 'approved',
+                submittedAt: { $lt: record.submittedAt },
+              })
+              .sort({ version: -1, _id: -1 })
+              .select('version')
+              .lean(),
+      ]);
+      const reviewer = record.reviewer?.toString();
       return {
-        ...entry(record, await publisherNames(tenantId, [record.publisher])),
+        ...entry(record, names),
         config: record.snapshot.config,
-        reviewer: record.reviewer?.toString(),
+        reviewer,
+        reviewerName: (reviewer && names.get(reviewer)) || undefined,
+        ...(previous && { replaces: previous.version ?? 1 }),
         reviewedAt: record.reviewedAt?.toISOString(),
         reason: record.reason,
         platform: record.platform?.id && {
@@ -334,7 +392,15 @@ export function createMCPPublicationMethods(
         },
       };
     },
-    async reviewMCPPublication({ id, tenantId, reviewer, decision, prepare, reservedServerNames }) {
+    async reviewMCPPublication({
+      id,
+      tenantId,
+      reviewer,
+      decision,
+      prepare,
+      reservedServerNames,
+      changesConnection,
+    }) {
       requireTenant(tenantId);
       const scope = { _id: id, tenantId };
       const pending = { ...scope, status: 'pending' };
@@ -372,7 +438,70 @@ export function createMCPPublicationMethods(
             return { ok: false, code: 'invalid_snapshot' };
           }
 
-          const updated = await publications.updateOne(pending, review, { session });
+          const previous = await publications
+            .findOne({
+              source: record.source,
+              publisher: record.publisher,
+              tenantId,
+              status: 'approved',
+            })
+            .sort({ version: -1, _id: -1 })
+            .session(session)
+            .lean();
+          const version = previous ? (previous.version ?? 1) + 1 : 1;
+          if (previous) {
+            if (!previous.platform) {
+              return { ok: false, code: 'platform_missing' };
+            }
+            const servers = mongoose.models.MCPServer as Model<MCPServerDocument>;
+            const copyScope = {
+              _id: previous.platform.id,
+              serverName: previous.platform.serverName,
+              tenantId: tenantId ?? { $in: [null, ''] },
+              $or: [
+                { currentPublication: previous._id },
+                { currentPublication: { $exists: false }, publication: previous._id },
+              ],
+            };
+            const copy = await servers.findOne(copyScope).select('config').session(session).lean();
+            if (!copy) {
+              return { ok: false, code: 'platform_missing' };
+            }
+            const rotate = changesConnection?.(copy.config, config) ?? true;
+            const replaced = await servers.updateOne(
+              copyScope,
+              {
+                $set: {
+                  config,
+                  currentPublication: record._id,
+                  ...(rotate && { credentialRevision: id }),
+                },
+              },
+              { session },
+            );
+            if (replaced.modifiedCount !== 1) {
+              throw new Error('MCP platform copy changed during approval');
+            }
+            const platform = {
+              id: String(previous.platform.id),
+              serverName: previous.platform.serverName,
+            };
+            const updated = await publications.updateOne(
+              pending,
+              { ...review, version, platform },
+              { session },
+            );
+            if (updated.modifiedCount !== 1) {
+              throw new Error('MCP publication revision changed during approval');
+            }
+            return { ok: true, platform };
+          }
+
+          const updated = await publications.updateOne(
+            pending,
+            { ...review, version },
+            { session },
+          );
           if (updated.modifiedCount !== 1) {
             return { ok: false, code: 'not_pending' };
           }

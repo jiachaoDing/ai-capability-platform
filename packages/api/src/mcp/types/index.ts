@@ -63,6 +63,7 @@ export interface MCPResource {
 export interface LCFunctionTool {
   type: 'function';
   ['function']: LCTool;
+  outputSchema?: Tool['outputSchema'];
   /** Raw upstream tool name when the model-facing key stripped a redundant
    *  server-name prefix — tool calls must send THIS name to the server. */
   serverToolName?: string;
@@ -179,6 +180,8 @@ export type FormattedToolResponse = FormattedContentResult;
 export type { MCPServerSource } from 'librechat-data-provider';
 
 export type ParsedServerConfig = MCPOptions & {
+  publication?: string;
+  credentialRevision?: string;
   url?: string;
   requiresOAuth?: boolean;
   oauthMetadata?: Record<string, unknown> | null;

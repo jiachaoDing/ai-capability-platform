@@ -1,4 +1,4 @@
-import type { MCPOptions, MCPServerUserInput } from '../mcp';
+import type { MCPListing, MCPOptions, MCPServerUserInput } from '../mcp';
 
 /**
  * Origin of the MCP definition. YAML and Config overrides are operator-defined,
@@ -98,6 +98,8 @@ export interface MCPOAuthStatusResponse {
 export interface MCPPublicationResponse {
   pending: { id: string; submittedAt: string } | null;
   review?: { status: 'approved' | 'rejected'; reason?: string };
+  /** `serverName` is the live platform listing, so its owner can open it. */
+  published?: { version: number; serverName?: string };
 }
 
 export const mcpReviewStatuses = ['pending', 'approved', 'rejected'] as const;
@@ -107,6 +109,10 @@ export type MCPPublicationStatus = MCPReviewStatus | 'unpublished';
 export interface MCPPublicationCatalog {
   listed: string[];
   originals: Record<string, MCPPublicationStatus>;
+  entries?: Record<
+    string,
+    { publisherName?: string; title?: string; description?: string; listing?: MCPListing }
+  >;
 }
 export const MCP_REVIEW_REASON_LIMIT = 1000;
 
@@ -121,11 +127,15 @@ export interface MCPReviewEntry {
   description?: string;
   status: MCPReviewStatus;
   submittedAt: string;
+  version?: number;
 }
 
 export interface MCPReviewDetail extends MCPReviewEntry {
   config: MCPOptions;
   reviewer?: string;
+  reviewerName?: string;
+  /** Live version an undecided or rejected submission would replace; absent for a first listing. */
+  replaces?: number;
   reviewedAt?: string;
   reason?: string;
   platform?: { id: string; serverName: string };

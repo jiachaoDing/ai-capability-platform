@@ -69,6 +69,10 @@ function createDefaultValues(): MCPServerFormData {
   return {
     title: '',
     description: '',
+    overview: '',
+    useCases: [],
+    examples: [],
+    externalAccess: false,
     icon: '',
     url: '',
     type: 'streamable-http',

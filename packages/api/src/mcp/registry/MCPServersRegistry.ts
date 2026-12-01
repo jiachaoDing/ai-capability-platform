@@ -1588,9 +1588,15 @@ export class MCPServersRegistry {
     userId?: string,
     options?: t.MCPServerLookupOptions,
   ): Promise<Set<string>> {
+    return new Set((await this.getOAuthServerConfigs(userId, options)).keys());
+  }
+
+  public async getOAuthServerConfigs(
+    userId?: string,
+    options?: t.MCPServerLookupOptions,
+  ): Promise<Map<string, t.ParsedServerConfig>> {
     const allServers = await this.getAllServerConfigs(userId, undefined, undefined, options);
-    const oauthServers = Object.entries(allServers).filter(([, config]) => config.requiresOAuth);
-    return new Set(oauthServers.map(([name]) => name));
+    return new Map(Object.entries(allServers).filter(([, config]) => config.requiresOAuth));
   }
 
   public async reset(): Promise<void> {

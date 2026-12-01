@@ -19,6 +19,10 @@ jest.mock('@librechat/data-schemas', () => ({
 const mockRegistryInstance = {
   getServerConfig: jest.fn(),
   getOAuthServers: jest.fn(),
+  getOAuthServerConfigs: async (userId: string) => {
+    const servers: Set<string> = await mockRegistryInstance.getOAuthServers(userId);
+    return new Map([...servers].map((server) => [server, { requiresOAuth: true }]));
+  },
 };
 
 jest.mock('../MCPManager');

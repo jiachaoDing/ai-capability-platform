@@ -1,5 +1,6 @@
 import { Search } from 'lucide-react';
 import { Skeleton } from '@librechat/client';
+import type { ReactNode } from 'react';
 import type { AgentItem, ItemFilter, ItemStatus } from './items/types';
 import type { TranslationKeys } from '~/hooks/useLocalize';
 import { itemKey } from './items/selectors';
@@ -25,6 +26,7 @@ interface MarketplaceCatalogProps {
   ariaLabel?: string;
   /** Live state per item, such as an MCP server's connection. */
   statusFor?: (item: AgentItem) => ItemStatus | undefined;
+  renderCard?: (item: AgentItem, favorite: boolean, toggle: () => void) => ReactNode;
 }
 
 const SKELETON_COUNT = 3;
@@ -64,6 +66,7 @@ export default function MarketplaceCatalog({
   emptyKey,
   ariaLabel,
   statusFor,
+  renderCard,
 }: MarketplaceCatalogProps) {
   const localize = useLocalize();
   const showSkeletons = isLoadingSkills && skillsInView;
@@ -87,15 +90,21 @@ export default function MarketplaceCatalog({
     >
       {items.map((item) => (
         <li key={itemKey(item)}>
-          <ToolCard
-            item={item}
-            selected={selectedIds?.has(itemKey(item))}
-            onToggle={onToggle}
-            onConfigure={onConfigure}
-            isFavorited={favoriteKeys?.has(itemKey(item)) ?? false}
-            onToggleFavorite={onToggleFavorite}
-            status={statusFor?.(item)}
-          />
+          {renderCard ? (
+            renderCard(item, favoriteKeys?.has(itemKey(item)) ?? false, () =>
+              onToggleFavorite?.(item),
+            )
+          ) : (
+            <ToolCard
+              item={item}
+              selected={selectedIds?.has(itemKey(item))}
+              onToggle={onToggle}
+              onConfigure={onConfigure}
+              isFavorited={favoriteKeys?.has(itemKey(item)) ?? false}
+              onToggleFavorite={onToggleFavorite}
+              status={statusFor?.(item)}
+            />
+          )}
         </li>
       ))}
       {showSkeletons &&

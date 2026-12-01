@@ -25,6 +25,8 @@ const mcpServerSchema: Schema<MCPServerDocument> = new Schema<MCPServerDocument>
       index: true,
     },
     publication: { type: Schema.Types.ObjectId, ref: 'MCPPublication', immutable: true },
+    currentPublication: { type: Schema.Types.ObjectId, ref: 'MCPPublication' },
+    credentialRevision: String,
     tenantId: {
       type: String,
       index: true,
