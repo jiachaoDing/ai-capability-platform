@@ -83,7 +83,7 @@ test.describe('marketplace sorting', () => {
   /* `getAccessToken` refreshes through a relative URL from the page, so the tab has to be
      on the app before any of these tests ask for a token. */
   test.beforeEach(async ({ page }) => {
-    await page.goto('/agents/all', { timeout: 30_000 });
+    await page.goto('/capability-hub?kind=agent&category=all', { timeout: 30_000 });
   });
 
   test.afterEach(async ({ page }) => {
@@ -161,7 +161,9 @@ test.describe('marketplace sorting', () => {
     expect(pagedIds.slice(0, 2).every((id) => favouriteIds.has(id))).toBe(true);
     expect(pagedIds.slice(2).every((id) => !favouriteIds.has(id))).toBe(true);
 
-    await page.goto(`/agents/all?sort=popular&q=${search}`, { timeout: 10000 });
+    await page.goto(`/capability-hub?kind=agent&category=all&sort=popular&q=${search}`, {
+      timeout: 10000,
+    });
     const expectedNames = pagedIds.map((id) => agents.find((agent) => agent.id === id)!.name!);
     const listItems = page.getByRole('listitem');
     await expect
@@ -217,7 +219,9 @@ test.describe('marketplace sorting', () => {
     }
 
     for (const sort of ['newest', 'author']) {
-      await page.goto(`/agents/all?sort=${sort}&q=${search}`, { timeout: 10000 });
+      await page.goto(`/capability-hub?kind=agent&category=all&sort=${sort}&q=${search}`, {
+        timeout: 10000,
+      });
       const card = page
         .getByRole('listitem')
         .filter({ has: page.getByRole('heading', { name: agentName, exact: true }) })
@@ -254,7 +258,9 @@ test.describe('marketplace sorting', () => {
       expect(result.body.data.map((row) => row.id)).toEqual(expectedIds);
     }
 
-    await page.goto(`/agents/all?sort=trending&q=${search}`, { timeout: 10000 });
+    await page.goto(`/capability-hub?kind=agent&category=all&sort=trending&q=${search}`, {
+      timeout: 10000,
+    });
     await expect(page.getByRole('heading', { name: first.name!, exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: second.name!, exact: true })).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);

@@ -12,11 +12,6 @@
       "count": 10
     }
   },
-  "client/src/components/Agents/Marketplace.tsx": {
-    "shadcn/no-restyle": {
-      "count": 1
-    }
-  },
   "client/src/components/Agents/MarketplaceAdminSettings.tsx": {
     "shadcn/no-restyle": {
       "count": 1

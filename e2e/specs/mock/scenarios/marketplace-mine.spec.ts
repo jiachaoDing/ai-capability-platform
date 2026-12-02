@@ -170,7 +170,7 @@ test.describe('marketplace mine filter', () => {
   /* `getAccessToken` refreshes through a relative URL from the page, so the tab has to be
      on the app before either test asks for a token. */
   test.beforeEach(async ({ page }) => {
-    await page.goto('/agents/all', { timeout: 30_000 });
+    await page.goto('/capability-hub?kind=agent&category=all', { timeout: 30_000 });
   });
 
   test("@scenario:mine-filter-narrows-to-the-callers-agents mine=1 narrows the API and marketplace to the caller's agents", async ({
@@ -205,7 +205,7 @@ test.describe('marketplace mine filter', () => {
       }
 
       const search = encodeURIComponent('E2E Mine Filter');
-      await page.goto(`/agents/all?q=${search}`, { timeout: 10000 });
+      await page.goto(`/capability-hub?kind=agent&category=all&q=${search}`, { timeout: 10000 });
       await expectMarketplaceAgent(page, mineName, true);
       await expectMarketplaceAgent(page, sharedName, true);
 
@@ -260,8 +260,8 @@ test.describe('marketplace mine filter', () => {
       expect(categoriesAfter.some((category) => category.value === 'promoted')).toBe(true);
 
       const search = encodeURIComponent('E2E Mine Link Mine');
-      // Pins Marketplace.tsx: `/agents?mine=1` must resolve to `all`, not promoted.
-      await page.goto(`/agents?mine=1&q=${search}`, { timeout: 10000 });
+      // A saved Agent market link with the mine filter opens across all categories.
+      await page.goto(`/capability-hub?kind=agent&mine=1&q=${search}`, { timeout: 10000 });
       await expectMarketplaceAgent(page, mineName, true);
       const allTab = page.getByRole('tab', { name: /All/i });
       await expect(allTab).toHaveAttribute('aria-selected', 'true');
@@ -284,7 +284,7 @@ test.describe('marketplace mine filter', () => {
         'false',
       );
 
-      await page.goto(`/agents?q=${search}`, { timeout: 10000 });
+      await page.goto(`/capability-hub?kind=agent&q=${search}`, { timeout: 10000 });
       await expect(page.getByRole('tab', { name: /Top Picks/i })).toHaveAttribute(
         'aria-selected',
         'true',
@@ -292,7 +292,12 @@ test.describe('marketplace mine filter', () => {
       const mineToggle = page.getByRole('button', { name: /My Agents/i });
       await mineToggle.click();
       await expect(page).toHaveURL(
-        /\/agents\/all\?q=E2E(?:%20|\+)Mine(?:%20|\+)Link(?:%20|\+)Mine&mine=1/,
+        (url) =>
+          url.pathname === '/capability-hub' &&
+          url.searchParams.get('kind') === 'agent' &&
+          url.searchParams.get('category') === 'all' &&
+          url.searchParams.get('q') === decodeURIComponent(search) &&
+          url.searchParams.get('mine') === '1',
       );
       await expectMarketplaceAgent(page, mineName, true);
       await expect(page.getByRole('tab', { name: /All/i })).toHaveAttribute(

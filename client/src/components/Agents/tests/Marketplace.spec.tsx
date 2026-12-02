@@ -3,7 +3,14 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { dataService, EModelEndpoint } from 'librechat-data-provider';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
+import {
+  MemoryRouter,
+  Routes,
+  Route,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from 'react-router-dom';
 import type t from 'librechat-data-provider';
 import Marketplace from '../Marketplace';
 
@@ -47,12 +54,9 @@ const mockLocalize = jest.fn((key: string, options?: { count?: number; category?
   return translations[key] || key;
 });
 
-let mockHasAccess = true;
-
 jest.mock('~/hooks', () => ({
   useLocalize: () => mockLocalize,
   useDocumentTitle: jest.fn(),
-  useHasAccess: jest.fn(() => mockHasAccess),
   useAgentCategories: jest.fn(() => ({ categories: mockCategories })),
   useDebounce: (value: string) => value,
 }));
@@ -69,15 +73,6 @@ jest.mock('librechat-data-provider', () => {
     dataService: { ...actual.dataService, getMarketplaceAgents: jest.fn() },
   };
 });
-
-jest.mock('~/components/SidePanel', () => ({
-  SidePanelGroup: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
-
-jest.mock('~/components/Chat/Menus/OpenSidebar', () => ({
-  __esModule: true,
-  default: () => <button type="button">{mockLocalize('com_nav_toggle_nav')}</button>,
-}));
 
 jest.mock('../MarketplaceAdminSettings', () => ({
   __esModule: true,
@@ -136,8 +131,13 @@ const LocationDisplay = () => {
   );
 };
 
+function AgentSection() {
+  const [params] = useSearchParams();
+  return <Marketplace search={params.get('q') ?? ''} />;
+}
+
 const renderMarketplace = (
-  initialEntry = '/agents/productivity',
+  initialEntry = '/capability-hub?kind=agent&category=productivity',
   agents: t.Agent[] = [agent('one')],
 ) => {
   marketplace.mockResolvedValue(response(agents));
@@ -149,8 +149,7 @@ const renderMarketplace = (
       <MemoryRouter initialEntries={[initialEntry]}>
         <LocationDisplay />
         <Routes>
-          <Route path="/agents" element={<Marketplace />} />
-          <Route path="/agents/:category" element={<Marketplace />} />
+          <Route path="/capability-hub" element={<AgentSection />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -161,7 +160,6 @@ const currentUrl = () => screen.getByTestId('location').textContent;
 
 describe('Marketplace controls and agent results', () => {
   beforeEach(() => {
-    mockHasAccess = true;
     marketplace.mockReset();
   });
 
@@ -175,7 +173,7 @@ describe('Marketplace controls and agent results', () => {
   it('shows the newly sorted results after changing the sort control', async () => {
     const first = agent('one', 'Alpha');
     const second = agent('two', 'Beta');
-    renderMarketplace('/agents/productivity?mine=1', [first, second]);
+    renderMarketplace('/capability-hub?kind=agent&category=productivity&mine=1', [first, second]);
     await screen.findByRole('list');
     expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
       'Alpha',
@@ -195,17 +193,17 @@ describe('Marketplace controls and agent results', () => {
   });
 
   it('preserves the selected route when changing sort', async () => {
-    renderMarketplace('/agents/all?q=invoice');
+    renderMarketplace('/capability-hub?kind=agent&category=all&q=invoice');
 
     fireEvent.click(screen.getByTestId('agent-sort-dropdown'));
     fireEvent.click(await screen.findByText('Popular'));
 
     await waitFor(() => {
-      expect(currentUrl()).toBe('/agents/all?q=invoice&sort=popular');
+      expect(currentUrl()).toBe('/capability-hub?kind=agent&category=all&q=invoice&sort=popular');
     });
   });
   it('applies rapid category changes immediately without locking the filters', async () => {
-    renderMarketplace('/agents/all');
+    renderMarketplace('/capability-hub?kind=agent&category=all');
     await screen.findByRole('list');
     fireEvent.click(screen.getByRole('tab', { name: /Productivity/ }));
     expect(screen.getByRole('tab', { name: /Productivity/ })).toHaveAttribute(
@@ -213,7 +211,7 @@ describe('Marketplace controls and agent results', () => {
       'true',
     );
     fireEvent.click(screen.getByRole('tab', { name: /^All category/ }));
-    expect(currentUrl()).toBe('/agents/all');
+    expect(currentUrl()).toBe('/capability-hub?kind=agent&category=all');
     expect(screen.getByRole('tab', { name: /^All category/ })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -222,17 +220,19 @@ describe('Marketplace controls and agent results', () => {
   });
 
   it('preserves search and mine filters while switching categories', async () => {
-    renderMarketplace('/agents/all?q=invoice&mine=1');
+    renderMarketplace('/capability-hub?kind=agent&category=all&q=invoice&mine=1');
 
     fireEvent.click(screen.getByRole('tab', { name: /Productivity/ }));
 
     await waitFor(() => {
-      expect(currentUrl()).toBe('/agents/productivity?q=invoice&mine=1');
+      expect(currentUrl()).toBe(
+        '/capability-hub?kind=agent&category=productivity&q=invoice&mine=1',
+      );
     });
   });
 
   it('uses the category empty state for mine results outside all', async () => {
-    renderMarketplace('/agents/productivity?mine=1', []);
+    renderMarketplace('/capability-hub?kind=agent&category=productivity&mine=1', []);
 
     expect(
       await screen.findByRole('status', { name: 'No agents found in the Productivity category' }),
@@ -240,7 +240,7 @@ describe('Marketplace controls and agent results', () => {
   });
 
   it('uses the account-wide mine empty state only on all', async () => {
-    renderMarketplace('/agents/all?mine=1', []);
+    renderMarketplace('/capability-hub?kind=agent&category=all&mine=1', []);
 
     expect(
       await screen.findByRole('status', { name: "You haven't created any Agents yet" }),
@@ -249,7 +249,10 @@ describe('Marketplace controls and agent results', () => {
 
   it('filters the rendered results when the mine button is toggled', async () => {
     const owned = agent('owned', 'Owned Agent');
-    renderMarketplace('/agents/productivity', [owned, agent('other', 'Other Agent')]);
+    renderMarketplace('/capability-hub?kind=agent&category=productivity', [
+      owned,
+      agent('other', 'Other Agent'),
+    ]);
     await screen.findByText('Other Agent');
     marketplace.mockResolvedValue(response([owned]));
 
@@ -258,7 +261,7 @@ describe('Marketplace controls and agent results', () => {
       'aria-pressed',
       'true',
     );
-    expect(currentUrl()).toBe('/agents/productivity?mine=1');
+    expect(currentUrl()).toBe('/capability-hub?kind=agent&category=productivity&mine=1');
     await waitFor(() => {
       expect(screen.queryByText('Other Agent')).not.toBeInTheDocument();
       expect(screen.getByText('Owned Agent')).toBeInTheDocument();
@@ -266,18 +269,20 @@ describe('Marketplace controls and agent results', () => {
   });
 
   it('announces search emptiness instead of claiming no owned agents', async () => {
-    renderMarketplace('/agents/productivity?q=invoice&mine=1', []);
+    renderMarketplace('/capability-hub?kind=agent&category=productivity&q=invoice&mine=1', []);
     const status = await screen.findByRole('status', { name: 'No search results' });
     expect(status).toHaveAccessibleName(status.textContent ?? '');
     expect(screen.queryByText("You haven't created any Agents yet")).not.toBeInTheDocument();
   });
 
   it('restores sort and mine state through browser history without dropping search', async () => {
-    renderMarketplace('/agents/all?q=invoice');
+    renderMarketplace('/capability-hub?kind=agent&category=all&q=invoice');
     fireEvent.click(screen.getByRole('combobox'));
     fireEvent.click(await screen.findByRole('option', { name: 'Popular' }));
     fireEvent.click(screen.getByRole('button', { name: 'My agents' }));
-    expect(currentUrl()).toBe('/agents/all?q=invoice&sort=popular&mine=1');
+    expect(currentUrl()).toBe(
+      '/capability-hub?kind=agent&category=all&q=invoice&sort=popular&mine=1',
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.getByRole('button', { name: 'My agents' })).toHaveAttribute(
@@ -294,6 +299,6 @@ describe('Marketplace controls and agent results', () => {
       'true',
     );
     expect(screen.getByRole('combobox')).toHaveTextContent('Popular');
-    expect(screen.getByRole('textbox', { name: 'Search agents' })).toHaveValue('invoice');
+    expect(new URLSearchParams(currentUrl()?.split('?')[1]).get('q')).toBe('invoice');
   });
 });

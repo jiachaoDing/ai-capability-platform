@@ -46,7 +46,7 @@ test.describe('marketplace start chat', () => {
   /* `getAccessToken` refreshes through a relative URL from the page, so the tab has to be
      on the app before the test asks for a token. */
   test.beforeEach(async ({ page }) => {
-    await page.goto('/agents/all', { timeout: 30_000 });
+    await page.goto('/capability-hub?kind=agent&category=all', { timeout: 30_000 });
   });
 
   test('@scenario:a-chat-started-from-the-marketplace-answers-with-that-agent starting a chat from an agent card opens a new chat that the agent answers', async ({
@@ -57,13 +57,24 @@ test.describe('marketplace start chat', () => {
     const agent = await createAgent(page, name);
 
     try {
-      await page.goto(`/agents/all?q=${encodeURIComponent(name)}`, { timeout: 10_000 });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`/capability-hub?q=${encodeURIComponent(name)}`, { timeout: 10_000 });
+      const native = page.getByRole('button', { name: 'Native Agent', exact: true });
+      await native.click();
+      await expect(native).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByRole('tablist', { name: 'Agent Categories' })).toBeVisible();
+      await page.getByRole('button', { name: 'All', exact: true }).click();
+      await expect(native).toHaveAttribute('aria-pressed', 'false');
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible({
         timeout: 30_000,
       });
-      /** The card's heading sits under its click layer; the button that opens the dialog
-       *  takes its accessible name from that heading. */
-      await page.getByRole('button', { name, exact: true }).click();
+      const card = page.getByRole('button', { name, exact: true });
+      await card.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(card).toBeFocused();
+      await card.click();
 
       await page.getByRole('button', { name: 'Start Chat' }).click();
       /** The chat route applies `agent_id` on its query-param poll and then drops it from the

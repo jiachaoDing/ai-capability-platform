@@ -15,33 +15,42 @@ import type {
   AgentItemKind,
   McpItem,
 } from '~/components/SidePanel/Agents/Tools/items/types';
+import type { MarketplaceKind } from '~/components/SidePanel/Agents/Tools/MarketplaceSidebar';
+import type { MarketplaceSection } from '~/components/SidePanel/Agents/Tools/Marketplace';
 import {
   activateCatalog,
   useAuthContext,
   useGetAgentsConfig,
   useHasAccess,
   useLocalize,
+  useShowMarketplace,
 } from '~/hooks';
 import MCPServerDialog from '~/components/SidePanel/MCPBuilder/MCPServerDialog';
 import { useToolCatalog } from '~/components/SidePanel/Agents/Tools/hooks';
 import Marketplace from '~/components/SidePanel/Agents/Tools/Marketplace';
 import { useMCPPublicationCatalog } from '~/data-provider/MCP/queries';
+import AgentMarketplace from '~/components/Agents/Marketplace';
+import AgentHost from '~/components/CapabilityHub/AgentHost';
 import { useMCPReviews } from '~/data-provider/MCP/review';
 import { useMcpCatalog } from '~/hooks/MCP/useMcpCatalog';
 import { useAvailableToolsQuery } from '~/data-provider';
+import useDocumentTitle from '~/hooks/useDocumentTitle';
 import Detail from '~/components/CapabilityHub/Detail';
+import Agents from '~/components/CapabilityHub/Agents';
 import Card from '~/components/CapabilityHub/Card';
 import Review from './Review';
 
 const HUB_KINDS: readonly AgentItemKind[] = ['mcp', 'action'];
 export default function CapabilityHub() {
   const localize = useLocalize();
+  useDocumentTitle(`${localize('com_ui_capability_hub')} | LibreChat`);
   const match = useMatch('/capability-hub/mcp/:name/*');
   const name = match?.params.name;
   const editing = match?.params['*'] === 'edit';
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const { user } = useAuthContext();
+  const showAgents = useShowMarketplace();
   const reviewer = user?.role === SystemRoles.ADMIN ? user.id : undefined;
   const pending = useMCPReviews(reviewer, 'pending');
   const hasMcpAccess = useHasAccess({
@@ -135,39 +144,90 @@ export default function CapabilityHub() {
         )
       : undefined;
   const path = item ? `/capability-hub/mcp/${encodeURIComponent(item.id)}` : '';
+  const list = new URLSearchParams(params);
+  list.delete('tab');
+  const search = list.toString();
+  const back = { pathname: '/capability-hub', search };
+  const view = params.get('view');
+  const section =
+    view === 'mine' || view === 'favorites' || (view === 'review' && reviewer)
+      ? view
+      : 'marketplace';
+  const type = params.get('kind');
+  const kind =
+    section === 'marketplace' &&
+    (type === 'mcp' || type === 'action' || (type === 'agent' && showAgents))
+      ? type
+      : 'all';
+  const term = params.get('q') ?? '';
+  const browse = (section: MarketplaceSection, kind: MarketplaceKind) => {
+    const next = new URLSearchParams(params);
+    if (section === 'marketplace') next.delete('view');
+    else next.set('view', section);
+    if (kind === 'all') next.delete('kind');
+    else next.set('kind', kind);
+    if (kind !== 'agent') {
+      next.delete('category');
+      next.delete('sort');
+      next.delete('mine');
+    }
+    if (next.toString() !== params.toString()) setParams(next);
+  };
+  const marketplace = (
+    <Marketplace
+      catalog={market}
+      ownedCatalog={originals}
+      kinds={HUB_KINDS}
+      review={
+        reviewer
+          ? { count: pending.data?.pages[0]?.pendingCount, content: <Review user={reviewer} /> }
+          : undefined
+      }
+      loading={loading}
+      retry={hasError ? retry : undefined}
+      browse={{
+        section,
+        kind,
+        search: term,
+        onBrowse: browse,
+        onSearch: (value) => {
+          const next = new URLSearchParams(params);
+          if (value) next.set('q', value);
+          else next.delete('q');
+          setParams(next, { replace: true });
+        },
+      }}
+      native={
+        showAgents
+          ? {
+              grid: !name && <AgentMarketplace search={term} />,
+              renderMixed: (view, search, catalog) =>
+                name ? catalog() : <Agents view={view} search={search} catalog={catalog} />,
+            }
+          : undefined
+      }
+      renderCard={(card, favorite, toggle) => (
+        <Card
+          item={card}
+          publisher={publisher(card)}
+          favorite={favorite}
+          toggle={toggle}
+          status={ownership(card)?.status}
+          search={search}
+        />
+      )}
+    />
+  );
 
   return (
     <main className="bg-surface-canvas flex h-full min-h-0 flex-col">
       <div hidden={Boolean(name)} className={name ? 'hidden' : 'contents'}>
         <h1 className="sr-only">{localize('com_ui_capability_hub')}</h1>
-        <Marketplace
-          catalog={market}
-          ownedCatalog={originals}
-          kinds={HUB_KINDS}
-          review={
-            reviewer
-              ? {
-                  count: pending.data?.pages[0]?.pendingCount,
-                  content: <Review user={reviewer} />,
-                }
-              : undefined
-          }
-          loading={loading}
-          retry={hasError ? retry : undefined}
-          renderCard={(card, favorite, toggle) => (
-            <Card
-              item={card}
-              publisher={publisher(card)}
-              favorite={favorite}
-              toggle={toggle}
-              status={ownership(card)?.status}
-            />
-          )}
-        />
+        {showAgents ? <AgentHost>{marketplace}</AgentHost> : marketplace}
       </div>
       {name && (
         // A stable gutter keeps the page from shifting sideways when a tab grows past the fold.
-        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+        <div className="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto">
           {item && server ? (
             <>
               <Detail
@@ -181,7 +241,8 @@ export default function CapabilityHub() {
                     : undefined)
                 }
                 view={mcp.connectionViews?.[item.id]}
-                edit={definition ? `${path}/edit` : undefined}
+                back={back}
+                edit={definition ? { pathname: `${path}/edit`, search } : undefined}
                 owner={original ? ownership(original) : undefined}
               />
               {editing && definition && (
@@ -190,13 +251,13 @@ export default function CapabilityHub() {
                   server={definition}
                   tab={params.get('tab') ?? undefined}
                   onOpenChange={(open) => {
-                    if (!open) navigate(path, { replace: true });
+                    if (!open) navigate({ pathname: path, search }, { replace: true });
                   }}
                 />
               )}
             </>
           ) : (
-            <Missing loading={loading} failed={hasError} retry={retry} />
+            <Missing loading={loading} failed={hasError} retry={retry} back={back} />
           )}
         </div>
       )}
@@ -208,10 +269,12 @@ function Missing({
   loading,
   failed,
   retry,
+  back,
 }: {
   loading: boolean;
   failed: boolean;
   retry: () => void;
+  back: { pathname: string; search: string };
 }) {
   const localize = useLocalize();
   if (loading) {
@@ -243,7 +306,7 @@ function Missing({
         action={
           <div className="flex flex-wrap justify-center gap-2">
             <Button asChild variant="outline">
-              <Link to="/capability-hub">{localize('com_ui_hub_back')}</Link>
+              <Link to={back}>{localize('com_ui_hub_back')}</Link>
             </Button>
             {failed && (
               <Button type="button" onClick={retry}>

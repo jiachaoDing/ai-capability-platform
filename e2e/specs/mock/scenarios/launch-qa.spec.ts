@@ -246,7 +246,7 @@ test.describe('sidebar', () => {
     }
   });
 
-  test('the memories panel stays off the agents route and returns to the chat @scenario:memories-panel-stays-off-the-agents-route', async ({
+  test('the memories panel stays off Capability Hub and returns to the chat @scenario:memories-panel-stays-off-the-agents-route', async ({
     page,
   }) => {
     await page.goto(NEW_CHAT_PATH, { timeout: 15000 });
@@ -258,14 +258,12 @@ test.describe('sidebar', () => {
       .or(page.getByLabel('Filter memories...'));
     await expect(filter.first()).toBeVisible();
 
-    await page.getByTestId('nav-agents-marketplace-button').click();
-    await page.waitForURL(/\/agents/);
+    const hub = page.getByRole('link', { name: 'Capability Hub' });
+    await hub.click();
+    await expect(page).toHaveURL(/\/capability-hub/);
     await expect(filter).toHaveCount(0);
     await expect(rail).toHaveCount(0);
-    await expect(page.getByTestId('nav-panel-conversations')).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    await expect(hub).toHaveAttribute('aria-current', 'page');
 
     await page.goBack();
     await page.waitForURL(/\/c\//);

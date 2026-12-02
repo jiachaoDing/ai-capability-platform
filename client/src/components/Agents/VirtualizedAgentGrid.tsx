@@ -13,22 +13,10 @@ import {
 } from './morph';
 import { useGetAgentByIdQuery } from '~/data-provider/Agents';
 import AgentDetailContent from './AgentDetailContent';
+import { isAgentUnavailableError } from './access';
 import AgentCard from './AgentCard';
 import { cn } from '~/utils';
 
-const isAgentUnavailableError = (error: unknown): boolean => {
-  if (
-    error == null ||
-    typeof error !== 'object' ||
-    !('response' in error) ||
-    error.response == null ||
-    typeof error.response !== 'object' ||
-    !('status' in error.response)
-  ) {
-    return false;
-  }
-  return error.response.status === 403 || error.response.status === 404;
-};
 const mergeRevalidatedAgent = (agent: t.Agent, revalidatedAgent: t.Agent | undefined): t.Agent =>
   revalidatedAgent == null ? agent : { ...agent, ...revalidatedAgent };
 

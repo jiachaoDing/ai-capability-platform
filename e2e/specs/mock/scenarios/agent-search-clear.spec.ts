@@ -9,7 +9,7 @@ test.describe('agent search clear button', () => {
   test('@scenario:agent-search-clear-quiet-ink the clear button rests in the secondary ink and rises to the primary ink on hover', async ({
     page,
   }) => {
-    await page.goto('/agents/all', { timeout: 10000 });
+    await page.goto('/capability-hub?kind=agent&category=all', { timeout: 10000 });
     const search = page.locator('#agent-search');
     await expect(search).toBeVisible({ timeout: 30000 });
     await search.fill('clear me');
@@ -38,6 +38,7 @@ test.describe('agent search clear button', () => {
 
     await clear.click();
     await expect(search).toHaveValue('');
+    await expect(search).toBeFocused();
     await expect(clear).toBeHidden();
   });
 });

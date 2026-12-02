@@ -27,6 +27,8 @@ interface MarketplaceCatalogProps {
   /** Live state per item, such as an MCP server's connection. */
   statusFor?: (item: AgentItem) => ItemStatus | undefined;
   renderCard?: (item: AgentItem, favorite: boolean, toggle: () => void) => ReactNode;
+  additionalCards?: ReactNode;
+  hideEmpty?: boolean;
 }
 
 const SKELETON_COUNT = 3;
@@ -67,11 +69,14 @@ export default function MarketplaceCatalog({
   ariaLabel,
   statusFor,
   renderCard,
+  additionalCards,
+  hideEmpty,
 }: MarketplaceCatalogProps) {
   const localize = useLocalize();
   const showSkeletons = isLoadingSkills && skillsInView;
 
-  if (items.length === 0 && !showSkeletons) {
+  if (items.length === 0 && !showSkeletons && !additionalCards) {
+    if (hideEmpty) return null;
     return (
       <div role="status" className="flex flex-col items-center justify-center py-16 text-center">
         <Search className="text-text-tertiary size-8 opacity-40" aria-hidden="true" />
@@ -107,6 +112,7 @@ export default function MarketplaceCatalog({
           )}
         </li>
       ))}
+      {additionalCards}
       {showSkeletons &&
         Array.from({ length: SKELETON_COUNT }, (_, index) => (
           <li key={`skeleton:${index}`} aria-hidden="true">

@@ -1,9 +1,12 @@
 import React from 'react';
 import userEvent from '@testing-library/user-event';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { Constants } from 'librechat-data-provider';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useMarketplaceHost } from '~/components/Agents/MarketplaceContext';
+import AgentHost from '~/components/CapabilityHub/AgentHost';
 import MarketplaceRoute from '../Marketplace';
 
 const mockClearAllConversations = jest.fn();
@@ -25,13 +28,10 @@ jest.mock('~/store', () => ({
 
 const START_LABEL = 'start';
 
-/** Stands in for the marketplace so the assertion is about what the shell supplies. */
-jest.mock('~/components/Agents/Marketplace', () => () => {
-  /* eslint-disable-next-line @typescript-eslint/no-require-imports */
-  const { useMarketplaceHost: useHost } = require('~/components/Agents/MarketplaceContext');
-  const { resetNewConversation } = useHost();
+function Start() {
+  const { resetNewConversation } = useMarketplaceHost();
   return <button type="button" aria-label="start" onClick={resetNewConversation} />;
-});
+}
 
 describe('MarketplaceRoute', () => {
   beforeEach(() => jest.clearAllMocks());
@@ -41,7 +41,9 @@ describe('MarketplaceRoute', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={queryClient}>
-        <MarketplaceRoute />
+        <AgentHost>
+          <Start />
+        </AgentHost>
       </QueryClientProvider>,
     );
 
@@ -52,5 +54,33 @@ describe('MarketplaceRoute', () => {
        rather than another column beside them. */
     expect(mockClearAllConversations).toHaveBeenCalledWith(true);
     expect(mockClearMessagesCache).toHaveBeenCalledWith(expect.anything(), Constants.NEW_CONVO);
+  });
+
+  it.each([
+    ['/agents?mine=1', '?kind=agent&mine=1'],
+    [
+      '/agents/Research%20Tools?q=weather&sort=popular&mine=1&theme=example#saved',
+      '?kind=agent&category=Research+Tools&q=weather&sort=popular&mine=1&theme=example',
+    ],
+  ])('restores %s in Capability Hub under a deployment base path', async (legacy, search) => {
+    const router = createMemoryRouter(
+      [
+        { path: '/c/new', element: <p>{'Chat'}</p> },
+        { path: '/agents/:category?', element: <MarketplaceRoute /> },
+        { path: '/capability-hub', element: <p>{'Capability Hub'}</p> },
+      ],
+      { basename: '/librechat', initialEntries: ['/librechat/c/new', `/librechat${legacy}`] },
+    );
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByText('Capability Hub')).toBeVisible();
+    expect(router.state.location).toMatchObject({
+      pathname: '/librechat/capability-hub',
+      search,
+      hash: legacy.endsWith('#saved') ? '#saved' : '',
+    });
+    await act(() => router.navigate(-1));
+    expect(screen.getByText('Chat')).toBeVisible();
+    await act(() => router.navigate(1));
+    expect(screen.getByText('Capability Hub')).toBeVisible();
   });
 });

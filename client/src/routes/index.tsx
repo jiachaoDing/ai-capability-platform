@@ -55,7 +55,7 @@ const loadProjectWorkspace = () =>
     Component: m.ProjectWorkspace,
   }));
 
-/** These render messages (search results and reviewed conversations) or the agent marketplace,
+/** These render messages (search results and reviewed conversations) or Capability Hub,
  *  none of which a fresh chat shows, so they load when first visited; `ShareEntry` does the
  *  same for shared links. */
 const loadResponseReview = () =>

@@ -1,12 +1,10 @@
 import React, { useMemo, useEffect, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Spinner } from '@librechat/client';
-import { PermissionBits } from 'librechat-data-provider';
 import type t from 'librechat-data-provider';
 import type { ApiError } from './ErrorDisplay';
-import { useMarketplaceAgentsInfiniteQuery } from '~/data-provider/Agents';
 import { useAgentCategories, useLocalize, TranslationKeys } from '~/hooks';
 import VirtualizedAgentGrid from './VirtualizedAgentGrid';
-import { DEFAULT_SORT_OPTION } from './SortDropdown';
+import { useMarketplaceAgentResults } from './results';
 import GridSkeleton from './GridSkeleton';
 import ErrorDisplay from './ErrorDisplay';
 
@@ -24,50 +22,29 @@ interface AgentGridProps {
 /**
  * Component for displaying a grid of agent cards
  */
-const AgentGrid: React.FC<AgentGridProps> = ({
+export default function AgentGrid({
   category,
   searchQuery,
   onSelectAgent,
   scrollElementRef,
   sort,
   mine,
-}) => {
+}: AgentGridProps) {
   const localize = useLocalize();
 
   // Get category data from API
   const { categories } = useAgentCategories();
 
-  // Build query parameters based on current state. Keep this aligned with the
-  // shared request type so additions to the API contract are checked here.
-  const queryParams = useMemo<t.AgentListParams>(() => {
-    const params: t.AgentListParams = {
-      requiredPermission: PermissionBits.VIEW,
-      limit: 32,
-    };
-
-    if (searchQuery) {
-      params.search = searchQuery;
-      if (category !== 'all' && category !== 'promoted') {
-        params.category = category;
-      }
-    } else if (category === 'promoted') {
-      params.promoted = 1;
-    } else if (category !== 'all') {
-      params.category = category;
-    }
-
-    /* Sent even when it is the picker's default: `GET /api/agents` answers a request that
-       names no mode in most-recently-edited order, which is what the agent selector and
-       the mention menu rely on, so the marketplace has to ask for creation order. */
-    params.sort = sort ?? DEFAULT_SORT_OPTION;
-    if (mine === 1) {
-      params.mine = mine;
-    }
-
-    return params;
-  }, [category, searchQuery, sort, mine]);
-
-  // Use infinite query for marketplace agents
+  const {
+    params,
+    query,
+    agents: visibleAgents,
+  } = useMarketplaceAgentResults({
+    category,
+    search: searchQuery,
+    sort,
+    mine,
+  });
   const {
     data,
     dataUpdatedAt,
@@ -80,34 +57,9 @@ const AgentGrid: React.FC<AgentGridProps> = ({
     isFetchingNextPage,
     isPreviousData,
     cursorRecovery,
-  } = useMarketplaceAgentsInfiniteQuery(queryParams);
-
-  // Deduplicate as pages are traversed rather than creating a second flattened
-  // collection first. This preserves page order while handling popular-sort
-  // drift at a page boundary.
-  const currentAgents = useMemo(() => {
-    if (!data?.pages) return [];
-    const seenIds = new Set<string>();
-    const agents: t.Agent[] = [];
-    for (const page of data.pages) {
-      for (const agent of page.data || []) {
-        if (!seenIds.has(agent.id)) {
-          seenIds.add(agent.id);
-          agents.push(agent);
-        }
-      }
-    }
-    return agents;
-  }, [data?.pages]);
-
-  /**
-   * `keepPreviousData` deliberately leaves the prior query's pages in `data` while a
-   * replacement scope is loading or failing. Those rows belong to another search/filter
-   * scope and must not remain actionable while the new request reports its result.
-   */
-  const visibleAgents = isPreviousData ? [] : currentAgents;
+  } = query;
   const hasData = visibleAgents.length > 0;
-  const scopeKey = useMemo(() => JSON.stringify(queryParams), [queryParams]);
+  const scopeKey = useMemo(() => JSON.stringify(params), [params]);
   /**
    * react-query drops `error` for the duration of a retry, so rendering straight off it
    * would swap the error state for a skeleton on every attempt — remounting the card and
@@ -445,6 +397,4 @@ const AgentGrid: React.FC<AgentGridProps> = ({
   );
 
   return mainContent;
-};
-
-export default AgentGrid;
+}

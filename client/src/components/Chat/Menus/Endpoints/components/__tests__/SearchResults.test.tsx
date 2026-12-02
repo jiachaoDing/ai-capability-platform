@@ -222,7 +222,7 @@ describe('SearchResults', () => {
     expect(item).toBeInTheDocument();
 
     fireEvent.click(item);
-    expect(mockNavigate).toHaveBeenCalledWith('/agents');
+    expect(mockNavigate).toHaveBeenCalledWith('/capability-hub?kind=agent');
     expect(mockHandleSelectModel).not.toHaveBeenCalled();
   });
 

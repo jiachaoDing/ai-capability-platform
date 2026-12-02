@@ -50,8 +50,7 @@ describe('MarketplaceSidebar', () => {
   const defaultProps = {
     activeView: 'marketplace' as const,
     activeKind: 'all' as const,
-    onSelectView: jest.fn(),
-    onSelectKind: jest.fn(),
+    onBrowse: jest.fn(),
     counts: { tool: 2, skill: 3, mcp: 1, action: 0, builtin: 5 },
     totalCount: 11,
     canCreateAction: true,
@@ -67,11 +66,11 @@ describe('MarketplaceSidebar', () => {
     expect(screen.getByText('11')).toBeInTheDocument();
   });
 
-  test('clicking a kind filter calls onSelectKind', () => {
-    const onSelectKind = jest.fn();
-    render(<MarketplaceSidebar {...defaultProps} onSelectKind={onSelectKind} />);
+  test('clicking a kind filter opens that kind in the marketplace', () => {
+    const onBrowse = jest.fn();
+    render(<MarketplaceSidebar {...defaultProps} onBrowse={onBrowse} />);
     fireEvent.click(screen.getByText('com_ui_tools_kind_tools'));
-    expect(onSelectKind).toHaveBeenCalledWith('tool');
+    expect(onBrowse).toHaveBeenCalledWith('marketplace', 'tool');
   });
 
   test('does not render a Skills kind filter', () => {
@@ -80,26 +79,17 @@ describe('MarketplaceSidebar', () => {
   });
 
   test('clicking favorites switches the view filter', () => {
-    const onSelectView = jest.fn();
-    render(<MarketplaceSidebar {...defaultProps} onSelectView={onSelectView} />);
+    const onBrowse = jest.fn();
+    render(<MarketplaceSidebar {...defaultProps} onBrowse={onBrowse} />);
     fireEvent.click(screen.getByText('com_ui_tools_view_favorites'));
-    expect(onSelectView).toHaveBeenCalledWith('favorites');
+    expect(onBrowse).toHaveBeenCalledWith('favorites', 'all');
   });
 
   test('clicking All resets both kind and view', () => {
-    const onSelectKind = jest.fn();
-    const onSelectView = jest.fn();
-    render(
-      <MarketplaceSidebar
-        {...defaultProps}
-        activeKind="builtin"
-        onSelectKind={onSelectKind}
-        onSelectView={onSelectView}
-      />,
-    );
+    const onBrowse = jest.fn();
+    render(<MarketplaceSidebar {...defaultProps} activeKind="builtin" onBrowse={onBrowse} />);
     fireEvent.click(screen.getByText('com_ui_all_proper'));
-    expect(onSelectKind).toHaveBeenCalledWith('all');
-    expect(onSelectView).toHaveBeenCalledWith('marketplace');
+    expect(onBrowse).toHaveBeenCalledWith('marketplace', 'all');
   });
 
   describe('create menu gating', () => {

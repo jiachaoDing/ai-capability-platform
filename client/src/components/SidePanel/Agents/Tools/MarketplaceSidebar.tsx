@@ -12,6 +12,7 @@ import {
   User,
   Plus,
   ClipboardCheck,
+  Bot,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { AgentItemKind, ItemFilter } from './items/types';
@@ -19,13 +20,14 @@ import { useLocalize, useHasAccess } from '~/hooks';
 import { cn } from '~/utils';
 
 type View = NonNullable<ItemFilter['view']>;
-type Kind = AgentItemKind | 'all';
+export type MarketplaceKind = AgentItemKind | 'all' | 'agent';
+type Kind = MarketplaceKind;
 
 interface MarketplaceSidebarProps {
   activeView: View;
   activeKind: Kind;
-  onSelectView: (view: View) => void;
-  onSelectKind: (kind: Kind) => void;
+  onBrowse: (view: View, kind: Kind) => void;
+  showAgents?: boolean;
   counts: Record<AgentItemKind, number>;
   kinds?: readonly AgentItemKind[];
   totalCount: number;
@@ -47,21 +49,15 @@ interface SidebarEntry {
 function useMarketplaceNav({
   activeView,
   activeKind,
-  onSelectView,
-  onSelectKind,
+  onBrowse,
+  showAgents,
   counts,
   kinds,
   totalCount,
 }: MarketplaceSidebarProps) {
   const localize = useLocalize();
-  const selectKind = (kind: Kind) => {
-    onSelectView('marketplace');
-    onSelectKind(kind);
-  };
-  const selectView = (view: View) => {
-    onSelectView(view);
-    onSelectKind('all');
-  };
+  const selectKind = (kind: Kind) => onBrowse('marketplace', kind);
+  const selectView = (view: View) => onBrowse(view, 'all');
 
   const kindEntries: Array<SidebarEntry & { id: Kind }> = [
     {
@@ -70,7 +66,14 @@ function useMarketplaceNav({
       label: localize('com_ui_all_proper'),
       active: activeKind === 'all' && activeView === 'marketplace',
       onClick: () => selectKind('all'),
-      count: totalCount,
+      count: showAgents ? undefined : totalCount,
+    },
+    {
+      id: 'agent',
+      icon: <Bot className="size-4" />,
+      label: localize('com_ui_hub_type_native_agent'),
+      active: activeKind === 'agent' && activeView === 'marketplace',
+      onClick: () => selectKind('agent'),
     },
     {
       id: 'builtin',
@@ -124,9 +127,9 @@ function useMarketplaceNav({
   ];
 
   return {
-    kindEntries: kinds
-      ? kindEntries.filter(({ id }) => id === 'all' || kinds.includes(id))
-      : kindEntries,
+    kindEntries: kindEntries.filter(({ id }) =>
+      id === 'agent' ? showAgents : id === 'all' || !kinds || kinds.includes(id),
+    ),
     viewEntries,
   };
 }

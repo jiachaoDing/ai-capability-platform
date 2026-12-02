@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useRef } from 'react';
 import { X } from 'lucide-react';
 import { Button, FilterInput } from '@librechat/client';
-import { useDebounce, useLocalize } from '~/hooks';
+import { useLocalize } from '~/hooks';
 
 /**
  * Props for the SearchBar component
@@ -11,6 +11,7 @@ interface SearchBarProps {
   value: string;
   /** Callback fired when the search query changes */
   onSearch: (query: string) => void;
+  label?: string;
   /**
    * Additional CSS classes for the wrapper. The component carries no width cap of
    * its own, so the caller owns sizing (e.g. `max-w-[420px]` in a toolbar row).
@@ -19,80 +20,42 @@ interface SearchBarProps {
 }
 
 /**
- * SearchBar - Component for searching agents with debounced input
- *
- * Provides a search input with clear button and debounced search functionality.
- * Includes proper ARIA attributes for accessibility and visual indicators.
- * Uses 300ms debounce delay to prevent excessive API calls during typing.
+ * Catalog search with a clear action that returns focus to the input.
  */
-const SearchBar: React.FC<SearchBarProps> = ({ value, onSearch, className = '' }) => {
+export default function SearchBar({ value, onSearch, label, className = '' }: SearchBarProps) {
   const localize = useLocalize();
-  const [searchTerm, setSearchTerm] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  // Debounced search value (300ms delay)
-  const debouncedSearchTerm = useDebounce(searchTerm, 300);
-
-  // Update internal state when props change
-  useEffect(() => {
-    setSearchTerm(value);
-  }, [value]);
-
-  // Trigger search when debounced value changes
-  useEffect(() => {
-    // Only trigger search if the debounced value matches current searchTerm
-    // This prevents stale debounced values from triggering after clear
-    if (debouncedSearchTerm !== value && debouncedSearchTerm === searchTerm) {
-      onSearch(debouncedSearchTerm);
-    }
-  }, [debouncedSearchTerm, onSearch, value, searchTerm]);
-
-  /**
-   * Handle search input changes
-   *
-   * @param e - Input change event
-   */
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setSearchTerm(e.target.value);
-  };
-
-  /**
-   * Clear the search input and reset results
-   */
-  const handleClear = useCallback(() => {
-    // Immediately call parent onSearch to clear the URL parameter
+  const clear = () => {
     onSearch('');
-    // Also clear local state
-    setSearchTerm('');
     inputRef.current?.focus();
-  }, [onSearch]);
+  };
 
   return (
     <div className={`relative w-full ${className}`} role="search">
       <FilterInput
         inputId="agent-search"
-        label={localize('com_agents_search_aria')}
+        label={label ?? localize('com_agents_search_aria')}
         type="text"
         ref={inputRef}
-        value={searchTerm}
-        onChange={handleChange}
+        value={value}
+        onChange={(event) => onSearch(event.target.value)}
         className="focus-visible:ring-text-primary pe-10 focus-visible:ring-2 focus-visible:ring-inset"
-        aria-describedby="search-instructions search-results-count"
+        aria-describedby={label == null ? 'search-instructions search-results-count' : undefined}
         autoComplete="off"
         spellCheck="false"
       />
 
-      {/* Hidden instructions for screen readers */}
-      <div id="search-instructions" className="sr-only">
-        {localize('com_agents_search_instructions')}
-      </div>
-      {/* Show clear button only when search has value - Google style */}
-      {searchTerm && (
+      {label == null && (
+        <div id="search-instructions" className="sr-only">
+          {localize('com_agents_search_instructions')}
+        </div>
+      )}
+      {value && (
         <Button
           variant="quiet"
           size="icon-sm"
           type="button"
-          onClick={handleClear}
+          onClick={clear}
           className="absolute end-0.5 top-1/2 -translate-y-1/2 rounded-md transition-none"
           aria-label={localize('com_agents_clear_search')}
         >
@@ -101,6 +64,4 @@ const SearchBar: React.FC<SearchBarProps> = ({ value, onSearch, className = '' }
       )}
     </div>
   );
-};
-
-export default SearchBar;
+}

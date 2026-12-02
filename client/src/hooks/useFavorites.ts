@@ -232,6 +232,7 @@ export default function useFavorites() {
     isUpdating: updateFavoritesMutation.isLoading,
     /** Error from fetching favorites, if any */
     fetchError: getFavoritesQuery.error,
+    refetch: getFavoritesQuery.refetch,
     /** Error from updating favorites, if any */
     updateError: updateFavoritesMutation.error,
   };

@@ -59,6 +59,7 @@ interface AgentDetailContentProps {
   actionsUnavailable?: boolean;
   /** Keep controls inert while the per-agent access check is still in flight. */
   actionsDisabled?: boolean;
+  retryAccess?: () => void;
 }
 
 const AgentDetailContent: React.FC<AgentDetailContentProps> = ({
@@ -68,6 +69,7 @@ const AgentDetailContent: React.FC<AgentDetailContentProps> = ({
   descriptionSource,
   actionsUnavailable = false,
   actionsDisabled = false,
+  retryAccess,
 }) => {
   const localize = useLocalize();
   const navigate = useNavigate();
@@ -355,6 +357,16 @@ const AgentDetailContent: React.FC<AgentDetailContentProps> = ({
             >
               {localize('com_agents_not_available')}
             </p>
+          )}
+          {retryAccess && (
+            <div className="mt-8 flex flex-wrap items-center gap-2">
+              <p role="alert" className="text-text-secondary text-sm">
+                {localize('com_ui_hub_agent_load_error')}
+              </p>
+              <Button type="button" variant="outline" size="sm" onClick={retryAccess}>
+                {localize('com_ui_retry')}
+              </Button>
+            </div>
           )}
 
           {!actionsUnavailable && conversationStarters.length > 0 && (

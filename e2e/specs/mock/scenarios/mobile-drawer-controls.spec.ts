@@ -166,36 +166,17 @@ test.describe('mobile drawer controls', () => {
     await expect(drawer).toHaveAttribute('inert', '');
   });
 
-  test('the marketplace is a labelled row above the panels that stays while they change @scenario:mobile-drawer-marketplace-row', async ({
+  test('Capability Hub is reachable through primary navigation on mobile @scenario:mobile-drawer-marketplace-row', async ({
     page,
   }) => {
     const drawer = await openDrawer(page);
-    const marketplace = drawer.getByRole('link', { name: 'Agent Marketplace' });
-    await expect(marketplace).toBeVisible();
-    await expect(marketplace).toHaveText('Agent Marketplace');
-
-    const nav = drawer.locator('#chat-history-nav');
-    const before = await marketplace.boundingBox();
-    const navBox = await nav.boundingBox();
-    expect(before && navBox).toBeTruthy();
-    expect(before!.y + before!.height).toBeLessThanOrEqual(navBox!.y + 1);
-    /** A full-width row, not an icon in the header strip. */
-    expect(before!.width).toBeGreaterThan(200);
-
-    await drawer.getByTestId('panel-switcher-button').click();
-    const panels = page.getByRole('menuitemcheckbox');
-    await expect(panels.first()).toBeVisible();
-    const choices = await panels.count();
-    expect(choices).toBeGreaterThan(1);
-    await panels.nth(1).click();
-    await expect(page.getByRole('menuitemcheckbox')).toHaveCount(0);
-
-    const after = await marketplace.boundingBox();
-    expect(after).toEqual(before);
-
-    await marketplace.click();
-    await expect(page).toHaveURL(/\/agents/);
+    await expect(drawer.getByRole('link', { name: 'Capability Hub' })).toHaveCount(0);
+    await drawer.getByTestId('close-sidebar-button').click();
     await expect(drawer).toHaveAttribute('inert', '');
+    const hub = page.getByRole('link', { name: 'Capability Hub' });
+    await hub.click();
+    await expect(page).toHaveURL(/\/capability-hub/);
+    await expect(hub).toHaveAttribute('aria-current', 'page');
   });
 
   test('without the marketplace the panels start right under the header strip @scenario:mobile-drawer-no-marketplace-no-gap', async ({
@@ -212,12 +193,14 @@ test.describe('mobile drawer controls', () => {
       await route.fulfill({ response, json: role });
     });
     const drawer = await openDrawer(page);
-    await expect(drawer.getByTestId('nav-agents-marketplace-button')).toHaveCount(0);
 
     const header = await drawer.getByTestId('close-sidebar-button').locator('..').boundingBox();
     const nav = await drawer.locator('#chat-history-nav').boundingBox();
     expect(header && nav).toBeTruthy();
     expect(Math.abs(nav!.y - (header!.y + header!.height))).toBeLessThanOrEqual(1);
+    await drawer.getByTestId('close-sidebar-button').click();
+    await page.getByRole('link', { name: 'Capability Hub' }).click();
+    await expect(page.getByRole('button', { name: 'Native Agent' })).toHaveCount(0);
   });
 
   test('the drawer footer holds only search and stands down where there is nothing to search @scenario:mobile-drawer-footer-search-only', async ({
@@ -246,11 +229,11 @@ test.describe('mobile drawer controls', () => {
   const DARK_TEXT_CASES: Array<{ title: string; definition?: { name: string } }> = [
     {
       title:
-        'the drawer header and marketplace row read in the default dark theme @scenario:mobile-drawer-text-readable-dark-default',
+        'the drawer header reads in the default dark theme @scenario:mobile-drawer-text-readable-dark-default',
     },
     {
       title:
-        'the drawer header and marketplace row read in the ClickHouse dark theme @scenario:mobile-drawer-text-readable-dark-clickhouse',
+        'the drawer header reads in the ClickHouse dark theme @scenario:mobile-drawer-text-readable-dark-clickhouse',
       definition: clickHouseTheme,
     },
   ];
@@ -259,21 +242,18 @@ test.describe('mobile drawer controls', () => {
     test(title, async ({ page }) => {
       const drawer = await openDrawer(page, 'dark', definition);
       const colors = await drawer.evaluate((node) => {
-        const label = Array.from(
-          node.querySelectorAll('a[data-testid="nav-agents-marketplace-button"] span'),
-        )[0];
         return {
           surface: getComputedStyle(node).backgroundColor,
           drawerText: getComputedStyle(node).color,
-          label: label ? getComputedStyle(label).color : null,
         };
       });
-      expect(colors.label).not.toBeNull();
+      const label = drawer.getByRole('link', { name: 'New chat', exact: true });
+      const labelColor = await label.evaluate((element) => getComputedStyle(element).color);
       const surface = parseRgb(colors.surface).rgb;
       expect(contrast(parseRgb(colors.drawerText).rgb, surface)).toBeGreaterThanOrEqual(
         TEXT_CONTRAST,
       );
-      expect(contrast(parseRgb(colors.label!).rgb, surface)).toBeGreaterThanOrEqual(TEXT_CONTRAST);
+      expect(contrast(parseRgb(labelColor).rgb, surface)).toBeGreaterThanOrEqual(TEXT_CONTRAST);
     });
   }
 

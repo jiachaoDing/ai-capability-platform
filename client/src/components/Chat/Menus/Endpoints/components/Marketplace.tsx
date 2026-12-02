@@ -15,6 +15,8 @@ export function marketplaceSearchMatches(searchValue: string, localize: Localize
   return [
     localize('com_agents_marketplace'),
     localize('com_ui_marketplace'),
+    localize('com_ui_capability_hub'),
+    localize('com_ui_hub_type_native_agent'),
     ...marketplaceSearchAliases,
   ].some((label) => label.toLowerCase().includes(searchTerm));
 }
@@ -35,7 +37,7 @@ export default function MarketplaceItem({
 
   return (
     <MenuItem
-      onClick={() => navigate('/agents')}
+      onClick={() => navigate('/capability-hub?kind=agent')}
       aria-label={label}
       aria-posinset={posInSet}
       aria-setsize={setSize}

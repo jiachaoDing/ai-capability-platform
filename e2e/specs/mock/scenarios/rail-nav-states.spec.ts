@@ -85,7 +85,7 @@ test.describe('desktop icon rail', () => {
     }
   });
 
-  test('the rail toggle, new chat and marketplace controls hover in the navigation role @scenario:rail-controls-nav-hover', async ({
+  test('the rail toggle, new chat and Hub controls hover in the navigation role @scenario:rail-controls-nav-hover', async ({
     page,
   }) => {
     await installThemeBridge(page);
@@ -100,12 +100,12 @@ test.describe('desktop icon rail', () => {
       await idle.hover();
       await expect.poll(() => fill(idle)).toBe(hover);
 
-      for (const testId of [
-        'close-sidebar-button',
-        'new-chat-button',
-        'nav-agents-marketplace-button',
-      ]) {
-        const control = page.getByTestId(testId).filter({ visible: true }).first();
+      const controls = [
+        page.getByTestId('close-sidebar-button').filter({ visible: true }).first(),
+        page.getByTestId('new-chat-button').filter({ visible: true }).first(),
+        page.getByRole('link', { name: 'Capability Hub' }),
+      ];
+      for (const control of controls) {
         await expect(control).toBeVisible();
         await control.hover();
         await expect.poll(() => fill(control)).toBe(hover);

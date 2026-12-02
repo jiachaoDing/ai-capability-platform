@@ -18,15 +18,15 @@ import type {
   MCPPublicationStatus,
   MCPServerDBObjectResponse,
 } from 'librechat-data-provider';
+import type { ReactNode } from 'react';
 import type { McpItem } from '~/components/SidePanel/Agents/Tools/items/types';
 import type { MCPConnectionView } from '~/hooks/MCP/connection';
-import type { ReactNode } from 'react';
 import { ItemIconView } from '~/components/SidePanel/Agents/Tools/ToolCard';
 import { useAuthContext, useLocalize, useToolFavorites } from '~/hooks';
 import { access, publication, transport } from './status';
 import ToolCatalog from '~/components/MCP/ToolCatalog';
-import { tabList, tabTrigger } from './tabs';
 import Connect from '~/components/MCP/Connect';
+import { tabList, tabTrigger } from './tabs';
 import { Favorite } from './Card';
 import Copy from './Copy';
 import Pill from './Pill';
@@ -37,12 +37,18 @@ export interface Owner {
   status: MCPPublicationStatus;
 }
 
+interface Location {
+  pathname: string;
+  search: string;
+}
+
 export default function Detail({
   item,
   publisher,
   server,
   listing,
   view,
+  back,
   edit,
   owner,
 }: {
@@ -51,7 +57,8 @@ export default function Detail({
   server: MCPServerDBObjectResponse;
   listing?: MCPListing;
   view?: MCPConnectionView;
-  edit?: string;
+  back: Location;
+  edit?: Location;
   owner?: Owner;
 }) {
   const localize = useLocalize();
@@ -70,7 +77,7 @@ export default function Detail({
   return (
     <article className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
       <Link
-        to="/capability-hub"
+        to={back}
         className="text-text-secondary hover:text-text-primary focus-visible:ring-ring-primary inline-flex items-center gap-1.5 rounded-md text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
       >
         <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden="true" />
@@ -117,7 +124,7 @@ export default function Detail({
         </div>
       </header>
 
-      {owner && <OwnerNotice owner={owner} edit={edit} />}
+      {owner && <OwnerNotice owner={owner} edit={edit} search={back.search} />}
 
       <div className="mt-8 grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,1fr)_15rem]">
         <Tabs defaultValue="overview" activationMode="manual" className="min-w-0">
@@ -194,7 +201,7 @@ function Facts({ entries }: { entries: Array<[string, string]> }) {
   );
 }
 
-function OwnerNotice({ owner, edit }: { owner: Owner; edit?: string }) {
+function OwnerNotice({ owner, edit, search }: { owner: Owner; edit?: Location; search: string }) {
   const localize = useLocalize();
   const { user } = useAuthContext();
   const query = useQuery(
@@ -217,9 +224,14 @@ function OwnerNotice({ owner, edit }: { owner: Owner; edit?: string }) {
     rejected: 'warning',
   } as const;
   const listing = live?.serverName
-    ? `/capability-hub/mcp/${encodeURIComponent(live.serverName)}`
+    ? { pathname: `/capability-hub/mcp/${encodeURIComponent(live.serverName)}`, search }
     : undefined;
-  const publish = edit && owner.status !== 'pending' ? `${edit}?tab=publishing` : undefined;
+  const params = new URLSearchParams(search);
+  params.set('tab', 'publishing');
+  const publish =
+    edit && owner.status !== 'pending'
+      ? { pathname: edit.pathname, search: params.toString() }
+      : undefined;
   return (
     <Alert variant={tones[owner.status]} role="status" className="mt-6 items-center">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -274,10 +286,7 @@ function Overview({ listing }: { listing?: MCPListing }) {
           <ul className="space-y-2">
             {listing.useCases.map((entry, index) => (
               <li key={`${index}:${entry}`} className="flex gap-2.5 text-sm">
-                <Check
-                  className="text-status-success mt-0.5 size-4 shrink-0"
-                  aria-hidden="true"
-                />
+                <Check className="text-status-success mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 <span className="text-text-primary break-words">{entry}</span>
               </li>
             ))}

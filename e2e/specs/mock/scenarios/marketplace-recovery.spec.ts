@@ -103,7 +103,7 @@ test.describe('marketplace recovery', () => {
       });
     });
 
-    await page.goto('/agents/all');
+    await page.goto('/capability-hub?kind=agent&category=all');
     /* The card retitles itself as the failures change status, so match any of the three
        rather than racing whichever one is on screen when the assertion runs. */
     await expect(page.getByRole('alert')).toContainText(
@@ -133,7 +133,7 @@ test.describe('marketplace recovery', () => {
       });
     });
 
-    await page.goto('/agents/all');
+    await page.goto('/capability-hub?kind=agent&category=all');
     const alert = page.getByRole('alert');
     await expect(alert).toContainText(translations.com_agents_error_not_found_title);
     await expect(alert).toContainText(translations.com_agents_error_not_found_message);
@@ -169,7 +169,7 @@ test.describe('marketplace recovery', () => {
       });
     });
 
-    await page.goto('/agents/all');
+    await page.goto('/capability-hub?kind=agent&category=all');
     await expect(page.getByRole('alert')).toContainText(translations.com_agents_error_server_title);
     /* Wait for a long backoff step, so the attempt observed below is the one the window
        return caused and not the step that happened to be due. */
@@ -226,7 +226,7 @@ test.describe('marketplace recovery', () => {
       });
     });
 
-    await page.goto('/agents/all');
+    await page.goto('/capability-hub?kind=agent&category=all');
     await expect(page.getByRole('button', { name: loaded[0].name })).toBeVisible();
 
     /* The marketplace scrolls its own frame, which is the element the grid is rendered
@@ -289,7 +289,7 @@ test.describe('marketplace recovery', () => {
       });
     });
 
-    await page.goto('/agents/all');
+    await page.goto('/capability-hub?kind=agent&category=all');
     const alert = page.getByRole('alert');
     await expect(alert).toContainText(translations.com_agents_error_server_title);
 
@@ -334,7 +334,7 @@ test.describe('marketplace recovery', () => {
       });
     });
 
-    await page.goto('/agents/all');
+    await page.goto('/capability-hub?kind=agent&category=all');
     await expect(page.getByRole('button', { name: loaded[0].name })).toBeVisible();
 
     const frame = page.getByRole('tabpanel').locator('xpath=..');
@@ -418,7 +418,7 @@ test.describe('marketplace recovery', () => {
       });
     });
 
-    await page.goto('/agents/all');
+    await page.goto('/capability-hub?kind=agent&category=all');
     const retry = page.getByRole('button', { name: translations.com_agents_error_retry });
     await expect(retry).toBeVisible({ timeout: 30_000 });
 

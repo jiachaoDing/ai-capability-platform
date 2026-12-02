@@ -1,7 +1,7 @@
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { dataService, QueryKeys, SystemRoles } from 'librechat-data-provider';
+import { dataService, EModelEndpoint, QueryKeys, SystemRoles } from 'librechat-data-provider';
 import {
   act,
   fireEvent,
@@ -12,6 +12,8 @@ import {
   within,
 } from '@testing-library/react';
 import type {
+  Agent,
+  AgentListResponse,
   MCPPublicationCatalog,
   MCPReviewDetail,
   MCPServersListResponse,
@@ -31,6 +33,8 @@ let mockLoading = false;
 let mockError = false;
 let mockDesktop = true;
 let mockRole: SystemRoles = SystemRoles.USER;
+let mockShowAgents = false;
+let mockPins: { agentId: string }[] = [];
 const config = { type: 'streamable-http', url: 'https://mcp.example.test' } as const;
 const mockServers: MCPServersListResponse = {
   weather: { ...config, serverName: 'weather', title: 'Weather MCP', author: 'user', dbId: 'copy' },
@@ -61,6 +65,8 @@ jest.mock('librechat-data-provider', () => {
       listMCPReviews: jest.fn(),
       getMCPReview: jest.fn(),
       reviewMCPPublication: jest.fn(),
+      getMarketplaceAgents: jest.fn(),
+      getAgentById: jest.fn(),
     },
   };
 });
@@ -71,6 +77,13 @@ jest.mock('~/hooks', () => ({
   useGetAgentsConfig: () => ({ agentsConfig: { capabilities: ['tools', 'actions'] } }),
   useHasAccess: () => true,
   useHasMemoryAccess: () => false,
+  useShowMarketplace: () => mockShowAgents,
+  useFavorites: () => ({
+    favorites: mockPins,
+    isSuccess: true,
+    isFavoriteAgent: (id: string) => mockPins.some((pin) => pin.agentId === id),
+    toggleFavoriteAgent: mockToggleFavorite,
+  }),
   useToolFavorites: () => ({
     isFavorite: (item: AgentItem) => item.id === 'weather',
     favoriteKeys: new Set([
@@ -114,6 +127,10 @@ jest.mock('~/hooks/MCP/useMCPServerManager', () => {
 
 jest.mock('~/hooks/MCP/useMCPRefresh', () => ({ useMCPRefresh: jest.fn() }));
 jest.mock('~/components/MCP/Connect', () => () => null);
+jest.mock('~/components/CapabilityHub/AgentHost', () => ({
+  __esModule: true,
+  default: ({ children }: { children: ReactNode }) => children,
+}));
 jest.mock('~/hooks/useCatalogWarmup', () => ({ useCatalogReady: () => true }));
 jest.mock('~/hooks/useLocalize', () => () => (key: string) => key);
 
@@ -164,7 +181,7 @@ jest.mock('~/components/SidePanel/Agents/Tools/ItemDialog/AddMcpServerDialog', (
 }));
 
 function hub(servers = mockServers, catalog = publications, path = '/capability-hub') {
-  const query = new QueryClient();
+  const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   query.setQueryData([QueryKeys.mcpServers], servers);
   query.setQueryData([QueryKeys.mcpPublicationCatalog, 'user', undefined], catalog);
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -175,14 +192,144 @@ function hub(servers = mockServers, catalog = publications, path = '/capability-
   return { ...render(<CapabilityHub />, { wrapper }), wrapper };
 }
 
+function agent(id: string, name: string): Agent {
+  return {
+    id,
+    name,
+    description: '',
+    created_at: 0,
+    avatar: null,
+    provider: EModelEndpoint.openAI,
+    model: 'test',
+    model_parameters: {
+      temperature: null,
+      maxContextTokens: null,
+      max_context_tokens: null,
+      max_output_tokens: null,
+      top_p: null,
+      frequency_penalty: null,
+      presence_penalty: null,
+    },
+  };
+}
+
+function page(data: Agent[], after?: string): AgentListResponse {
+  return {
+    object: 'list',
+    data,
+    first_id: data[0]?.id ?? '',
+    last_id: data.at(-1)?.id ?? '',
+    has_more: after != null,
+    after,
+  };
+}
+
 describe('Capability Hub', () => {
   beforeEach(() => {
     mockLoading = false;
     mockError = false;
     mockDesktop = true;
     mockRole = SystemRoles.USER;
+    mockShowAgents = false;
+    mockPins = [];
     mockToggleFavorite.mockClear();
+    jest.mocked(dataService.getMarketplaceAgents).mockReset().mockResolvedValue(page([]));
+    jest.mocked(dataService.getAgentById).mockReset();
     jest.mocked(dataService.getMCPPublicationCatalog).mockResolvedValue(publications);
+  });
+
+  test('searches both types in one grid, retries the failed page, and deduplicates it', async () => {
+    mockShowAgents = true;
+    const weather = agent('weather', 'Weather Agent');
+    const forecast = agent('forecast', 'Weather Forecast Agent');
+    const list = jest.mocked(dataService.getMarketplaceAgents);
+    let nextPageFailed = false;
+    list.mockImplementation(async ({ search, cursor }) => {
+      if (search !== 'weather') return page([]);
+      if (!cursor) return page([weather], 'next');
+      if (!nextPageFailed) {
+        nextPageFailed = true;
+        throw { response: { status: 400 } };
+      }
+      return page([weather, forecast]);
+    });
+    hub();
+    const search = screen.getByRole('textbox', { name: 'com_ui_tools_marketplace_search' });
+    fireEvent.change(search, { target: { value: 'weather' } });
+    expect(list).not.toHaveBeenCalledWith(expect.objectContaining({ search: 'weather' }));
+    await screen.findByRole('button', { name: 'Weather Agent' });
+    const grid = within(screen.getByRole('list', { name: 'com_ui_tools_marketplace' }));
+    expect(grid.getAllByRole('heading').map((heading) => heading.textContent)).toEqual([
+      'Weather MCP',
+      'Weather Agent',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_load_more' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('com_ui_hub_agent_load_error');
+    expect(grid.getByRole('button', { name: 'Weather Agent' })).toBeVisible();
+    expect(grid.getByRole('link', { name: 'Weather MCP' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_retry' }));
+    await grid.findByRole('button', { name: 'Weather Forecast Agent' });
+    expect(grid.getAllByRole('button', { name: 'Weather Agent' })).toHaveLength(1);
+    expect(list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: 'weather', cursor: 'next', sort: 'newest' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'com_agents_clear_search' }));
+    expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
+  });
+
+  test('retains MCP cards when the Agent catalog fails and can retry it independently', async () => {
+    mockShowAgents = true;
+    const list = jest.mocked(dataService.getMarketplaceAgents);
+    list.mockRejectedValue({ response: { status: 400 } });
+    hub();
+    expect(await screen.findByRole('alert')).toHaveTextContent('com_ui_hub_agent_load_error');
+    expect(screen.getByRole('link', { name: 'Weather MCP' })).toBeVisible();
+    list.mockResolvedValue(page([agent('one', 'Recovered Agent')]));
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_retry' }));
+    expect(await screen.findByRole('button', { name: 'Recovered Agent' })).toBeVisible();
+  });
+
+  test('loads existing Agent pins by ID and can remove one through the current pin store', async () => {
+    mockShowAgents = true;
+    mockPins = [{ agentId: 'pinned' }, { agentId: 'denied' }];
+    jest.mocked(dataService.getAgentById).mockImplementation(async ({ agent_id }) => {
+      if (agent_id === 'denied') throw { response: { status: 403, data: {} }, isAxiosError: true };
+      return agent(agent_id, 'Pinned Agent');
+    });
+    hub(mockServers, publications, '/capability-hub?view=favorites');
+    expect(await screen.findByRole('button', { name: 'Pinned Agent' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Weather MCP' })).toBeVisible();
+    expect(dataService.getMarketplaceAgents).not.toHaveBeenCalled();
+    expect(dataService.getAgentById).toHaveBeenCalledWith({ agent_id: 'pinned' });
+    const unpin = screen.getByRole('button', { name: /com_ui_unpin.*Pinned Agent/ });
+    expect(unpin).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(unpin);
+    expect(mockToggleFavorite).toHaveBeenCalledWith('pinned');
+  });
+
+  test('shows authored Agents and MCPs in Made by you', async () => {
+    mockShowAgents = true;
+    jest
+      .mocked(dataService.getMarketplaceAgents)
+      .mockResolvedValue(page([agent('mine', 'My Agent')]));
+    hub(mockServers, publications, '/capability-hub?view=mine');
+    expect(await screen.findByRole('button', { name: 'My Agent' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Original MCP' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Weather MCP' })).not.toBeInTheDocument();
+    expect(dataService.getMarketplaceAgents).toHaveBeenCalledWith(
+      expect.objectContaining({ mine: 1 }),
+    );
+  });
+
+  test('keeps the Hub available and skips Agent requests when access is denied', () => {
+    hub(mockServers, publications, '/capability-hub?kind=agent');
+    expect(screen.getByRole('link', { name: 'Weather MCP' })).toBeVisible();
+    expect(
+      screen.queryByRole('button', { name: 'com_ui_hub_type_native_agent' }),
+    ).not.toBeInTheDocument();
+    expect(dataService.getMarketplaceAgents).not.toHaveBeenCalled();
+    expect(dataService.getAgentById).not.toHaveBeenCalled();
   });
 
   test('does not show or fetch review data for a regular user', () => {
