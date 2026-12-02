@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { IndexDescriptionInfo } from 'mongodb';
 import type { Connection } from 'mongoose';
 import { buildIndexWithRetry } from '~/utils/retry';
 
@@ -10,13 +12,38 @@ export const pendingPublicationIndex = {
   },
 };
 
+const legacyKey = { source: 1, tenantId: 1 } as const;
+const legacyName = 'source_1_tenantId_1';
+const alternateName = 'tenantId_1_source_1';
+const bridgeName = 'mcp_publication_pending_bridge';
+
+function matchesKey(index: IndexDescriptionInfo, key: Record<string, number>): boolean {
+  return (
+    index.unique === true &&
+    !index.sparse &&
+    !index.collation &&
+    index.expireAfterSeconds == null &&
+    isDeepStrictEqual(Object.entries(index.key), Object.entries(key))
+  );
+}
+
+function matchesPending(index: IndexDescriptionInfo, key: Record<string, number>): boolean {
+  return (
+    matchesKey(index, key) &&
+    isDeepStrictEqual(
+      index.partialFilterExpression,
+      pendingPublicationIndex.options.partialFilterExpression,
+    )
+  );
+}
+
 export async function migrateMCPPublicationIndex(
   connection: Connection,
   { dryRun = false }: { dryRun?: boolean } = {},
 ): Promise<{ pendingIndex: boolean; legacyIndex: boolean }> {
   if (!connection.db) throw new Error('MongoDB connection is required');
   const collection = connection.db.collection('mcppublications');
-  const legacyName = 'source_1_tenantId_1';
+  const { key, options } = pendingPublicationIndex;
   const indexes = await collection.indexes().catch((error: unknown) => {
     if (error instanceof Error && 'code' in error && error.code === 26) return [];
     throw error;
@@ -25,45 +52,59 @@ export async function migrateMCPPublicationIndex(
   const previous = legacy?.partialFilterExpression?.status?.$in;
   if (
     legacy &&
-    (!legacy.unique ||
-      legacy.key.source !== 1 ||
-      legacy.key.tenantId !== 1 ||
-      Object.keys(legacy.key).length !== 2 ||
+    (!matchesKey(legacy, legacyKey) ||
       !Array.isArray(previous) ||
       previous.length !== 2 ||
-      !previous.includes('pending') ||
-      !previous.includes('approved'))
+      !isDeepStrictEqual(legacy.partialFilterExpression, { status: { $in: previous } }) ||
+      !previous.includes('approved') ||
+      !previous.includes('pending'))
   ) {
     throw new Error('Unexpected MCP publication index definition');
   }
-  const { key, options } = pendingPublicationIndex;
+  const replacement = indexes.find((index) => index.name === options.name);
+  const alternate = indexes.find((index) => index.name === alternateName);
+  const bridge = indexes.find((index) => index.name === bridgeName);
+  if (
+    (replacement && !matchesPending(replacement, key)) ||
+    (alternate && !matchesPending(alternate, key)) ||
+    (bridge && !matchesPending(bridge, legacyKey))
+  ) {
+    throw new Error('Unexpected MCP pending publication index definition');
+  }
   if (dryRun) {
     return {
-      pendingIndex: indexes.some((index) => index.name === options.name),
+      pendingIndex: !!replacement,
       legacyIndex: !!legacy,
     };
   }
-  await buildIndexWithRetry(
-    () => collection.createIndex(key, options),
-    `createIndex(${options.name})`,
-  );
-  const replacement = (await collection.indexes()).find((index) => index.name === options.name);
-  if (
-    !replacement?.unique ||
-    replacement.partialFilterExpression?.status !== 'pending' ||
-    Object.keys(replacement.key).length !== 2 ||
-    replacement.key.tenantId !== 1 ||
-    replacement.key.source !== 1
-  ) {
-    throw new Error('MCP pending publication index was not verified');
-  }
-  if (legacy) {
+
+  async function ensure(fields: typeof key | typeof legacyKey, name: string): Promise<void> {
     await buildIndexWithRetry(
-      () => collection.dropIndex(legacyName),
-      `dropIndex(${legacyName})`,
-    ).catch((error: unknown) => {
-      if (!(error instanceof Error) || !('code' in error) || error.code !== 27) throw error;
-    });
+      () => collection.createIndex(fields, { ...options, name }),
+      `createIndex(${name})`,
+    );
+    const index = (await collection.indexes()).find((index) => index.name === name);
+    if (!index || !matchesPending(index, fields)) {
+      throw new Error(`MCP pending publication index ${name} was not verified`);
+    }
   }
+
+  async function drop(name: string): Promise<void> {
+    await buildIndexWithRetry(() => collection.dropIndex(name), `dropIndex(${name})`).catch(
+      (error: unknown) => {
+        if (!(error instanceof Error) || !('code' in error) || error.code !== 27) throw error;
+      },
+    );
+  }
+
+  // MongoDB refuses an equivalent index under a new name. Keep a uniqueness
+  // constraint in place while replacing the alternate index.
+  const needsBridge = !!alternate && !legacy && !replacement;
+  if (needsBridge) await ensure(legacyKey, bridgeName);
+  if (alternate) await drop(alternateName);
+  await ensure(key, options.name);
+  if (legacy) await drop(legacyName);
+  if (bridge || needsBridge) await drop(bridgeName);
+
   return { pendingIndex: true, legacyIndex: false };
 }

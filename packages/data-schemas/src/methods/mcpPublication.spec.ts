@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { PermissionBits, PrincipalType, ResourceType } from 'librechat-data-provider';
 import type { MCPOptions } from 'librechat-data-provider';
-import { migrateMCPPublicationIndex } from '~/migrations/mcpPublications';
+import { migrateMCPPublicationIndex, pendingPublicationIndex } from '~/migrations/mcpPublications';
 import { createMCPPublicationMethods } from './mcpPublication';
 import { tenantStorage } from '~/config/tenantContext';
 import { createModels } from '~/models';
@@ -34,35 +34,86 @@ afterAll(async () => {
 
 afterEach(() => jest.restoreAllMocks());
 
-it('switches the legacy unique index without recreating approvals or permitting two pending rows', async () => {
-  const conn = mongoose.connection.useDb('mcp-publication-index');
-  const collection = conn.db!.collection('mcppublications');
+it.each([false, true])(
+  'switches the legacy unique index with an alternate pending index present: %s',
+  async (alternate) => {
+    const conn = mongoose.connection.useDb(`mcp-publication-index-${alternate}`);
+    const collection = conn.db!.collection('mcppublications');
+    const source = new mongoose.Types.ObjectId();
+    const { insertedId } = await collection.insertOne({
+      source,
+      tenantId: tenant,
+      status: 'approved',
+    });
+    await collection.createIndex(
+      { source: 1, tenantId: 1 },
+      {
+        unique: true,
+        partialFilterExpression: { status: { $in: ['pending', 'approved'] } },
+      },
+    );
+    if (alternate) {
+      await collection.createIndex(
+        { tenantId: 1, source: 1 },
+        { unique: true, partialFilterExpression: { status: 'pending' } },
+      );
+    }
+    const before = await collection.indexes();
+    await expect(migrateMCPPublicationIndex(conn, { dryRun: true })).resolves.toEqual({
+      pendingIndex: false,
+      legacyIndex: true,
+    });
+    expect(await collection.indexes()).toEqual(before);
+    const result = { pendingIndex: true, legacyIndex: false };
+    await expect(migrateMCPPublicationIndex(conn)).resolves.toEqual(result);
+    expect((await collection.indexes()).map((index) => index.name)).toEqual([
+      '_id_',
+      pendingPublicationIndex.options.name,
+    ]);
+    await collection.insertOne({ source, tenantId: tenant, status: 'pending' });
+    await expect(
+      collection.insertOne({ source, tenantId: tenant, status: 'pending' }),
+    ).rejects.toMatchObject({ code: 11000 });
+    await expect(migrateMCPPublicationIndex(conn)).resolves.toEqual(result);
+    expect(await collection.countDocuments({ source })).toBe(2);
+    expect(await collection.findOne({ _id: insertedId })).toMatchObject({ status: 'approved' });
+  },
+);
+
+it('protects pending applications while retrying a partially completed index replacement', async () => {
+  const conn = mongoose.connection.useDb('mcp-publication-index-retry');
+  const db = conn.db!;
+  const collection = db.collection('mcppublications');
   const source = new mongoose.Types.ObjectId();
-  await collection.insertOne({ source, tenantId: tenant, status: 'approved' });
+  const pending = { source, tenantId: tenant, status: 'pending' };
+  await collection.insertOne({ ...pending });
   await collection.createIndex(
-    { source: 1, tenantId: 1 },
-    {
-      unique: true,
-      partialFilterExpression: { status: { $in: ['pending', 'approved'] } },
-    },
+    { tenantId: 1, source: 1 },
+    { unique: true, partialFilterExpression: { status: 'pending' } },
   );
-  await expect(migrateMCPPublicationIndex(conn, { dryRun: true })).resolves.toEqual({
-    pendingIndex: false,
-    legacyIndex: true,
+  jest.spyOn(db, 'collection').mockReturnValue(collection);
+  const create = collection.createIndex.bind(collection);
+  const build = jest.spyOn(collection, 'createIndex').mockImplementation((key, options) => {
+    if (options?.name === pendingPublicationIndex.options.name) {
+      return Promise.reject(new Error('Index creation interrupted'));
+    }
+    return create(key, options);
   });
+
+  await expect(migrateMCPPublicationIndex(conn)).rejects.toThrow('Index creation interrupted');
+  await expect(collection.insertOne({ ...pending })).rejects.toMatchObject({
+    code: 11000,
+    keyPattern: { source: 1, tenantId: 1 },
+  });
+  build.mockRestore();
   await expect(migrateMCPPublicationIndex(conn)).resolves.toEqual({
     pendingIndex: true,
     legacyIndex: false,
   });
-  await collection.insertOne({ source, tenantId: tenant, status: 'pending' });
-  await expect(
-    collection.insertOne({ source, tenantId: tenant, status: 'pending' }),
-  ).rejects.toMatchObject({ code: 11000 });
-  await expect(migrateMCPPublicationIndex(conn)).resolves.toEqual({
-    pendingIndex: true,
-    legacyIndex: false,
-  });
-  expect(await collection.countDocuments({ source })).toBe(2);
+  expect((await collection.indexes()).map((index) => index.name)).toEqual([
+    '_id_',
+    pendingPublicationIndex.options.name,
+  ]);
 });
 
 it('scopes publication requests, preserves the snapshot, and serializes pending requests', async () => {
