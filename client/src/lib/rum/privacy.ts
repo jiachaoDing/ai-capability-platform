@@ -32,6 +32,7 @@ const CREDENTIAL_ROUTES = [
   /\/api\/mcp\/(?:oauth|servers|publications)(?:\/|$)/i,
   /\/api\/mcp\/[^/]+\/oauth(?:\/|$)/i,
   /\/api\/actions\/[^/]+\/oauth(?:\/|$)/i,
+  /\/api\/actions\/catalog(?:\/|$)/i,
   /\/api\/(?:agents|assistants\/v[12])\/actions(?:\/|$)/i,
   /\/api\/pull-requests\/oauth(?:\/|$)/i,
   /\/api\/code-environments\/pairings\/?$/i,

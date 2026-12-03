@@ -195,10 +195,10 @@ const mcpDelimiter = '_mcp_';
  * is not expected in practice.
  */
 export function isActionTool(toolName: string): boolean {
-  const actionIdx = toolName.indexOf(actionDelimiter);
+  const actionIdx = toolName.lastIndexOf(actionDelimiter);
   if (actionIdx < 0) {
     return false;
   }
-  const mcpIdx = toolName.indexOf(mcpDelimiter);
+  const mcpIdx = toolName.lastIndexOf(mcpDelimiter);
   return mcpIdx < 0 || mcpIdx < actionIdx;
 }

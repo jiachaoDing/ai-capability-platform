@@ -1,8 +1,18 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { SearchX } from 'lucide-react';
-import { Button, EmptyState, Skeleton } from '@librechat/client';
 import { Link, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  Button,
+  EmptyState,
+  Skeleton,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '@librechat/client';
+import {
+  AgentCapabilities,
+  defaultAgentCapabilities,
   EModelEndpoint,
   hasPermissions,
   PermissionBits,
@@ -25,10 +35,18 @@ import {
   useLocalize,
   useShowMarketplace,
 } from '~/hooks';
+import {
+  useActionCatalog,
+  useActionDetail,
+  useActionReviews,
+} from '~/data-provider/Actions/catalog';
 import MCPServerDialog from '~/components/SidePanel/MCPBuilder/MCPServerDialog';
+import { ActionForm, actionItem } from '~/components/CapabilityHub/Action';
 import { useToolCatalog } from '~/components/SidePanel/Agents/Tools/hooks';
 import Marketplace from '~/components/SidePanel/Agents/Tools/Marketplace';
 import { useMCPPublicationCatalog } from '~/data-provider/MCP/queries';
+import ActionReview from '~/components/CapabilityHub/ActionReview';
+import ActionDetail from '~/components/CapabilityHub/ActionDetail';
 import AgentMarketplace from '~/components/Agents/Marketplace';
 import AgentHost from '~/components/CapabilityHub/AgentHost';
 import { useMCPReviews } from '~/data-provider/MCP/review';
@@ -47,7 +65,13 @@ export default function CapabilityHub() {
   const match = useMatch('/capability-hub/mcp/:name/*');
   const name = match?.params.name;
   const editing = match?.params['*'] === 'edit';
+  const actionMatch = useMatch('/capability-hub/action/:id/*');
+  const creatingAction = actionMatch?.params.id === 'new';
+  const actionId = creatingAction ? undefined : actionMatch?.params.id;
+  const [actionDialogOpen, setActionDialogOpen] = useState(false);
+  const actionTrigger = useRef<HTMLButtonElement | null>(null);
   const [params, setParams] = useSearchParams();
+  const actionTab = params.get('tab') === 'publishing' ? 'publishing' : 'general';
   const navigate = useNavigate();
   const { user } = useAuthContext();
   const showAgents = useShowMarketplace();
@@ -63,6 +87,21 @@ export default function CapabilityHub() {
   });
   const publication = useMCPPublicationCatalog(user, hasMcpAccess);
   const config = useGetAgentsConfig();
+  const actionEnabled = (config.agentsConfig?.capabilities ?? defaultAgentCapabilities).includes(
+    AgentCapabilities.actions,
+  );
+  const canUseAction = useHasAccess({
+    permissionType: PermissionTypes.AGENTS,
+    permission: Permissions.USE,
+  });
+  const canCreateAction = useHasAccess({
+    permissionType: PermissionTypes.AGENTS,
+    permission: Permissions.CREATE,
+  });
+  const actionCreationAllowed = actionEnabled && canUseAction && canCreateAction;
+  const actions = useActionCatalog(actionEnabled && canUseAction);
+  const action = useActionDetail(actionEnabled && canUseAction ? actionId : undefined);
+  const actionReviews = useActionReviews();
   const tools = useAvailableToolsQuery(EModelEndpoint.agents);
   const mcp = useMcpCatalog(true);
   const catalog = useToolCatalog({
@@ -100,25 +139,37 @@ export default function CapabilityHub() {
   }, []);
 
   const hasError =
-    config.isError || tools.isError || mcp.serversError || mcp.toolsError || publication.isError;
+    config.isError ||
+    tools.isError ||
+    mcp.serversError ||
+    mcp.toolsError ||
+    publication.isError ||
+    actions.isError;
   const retry = () => {
     if (config.isError) void config.refetch();
     if (tools.isError) void tools.refetch();
     if (mcp.serversError) void mcp.refetchServers();
     if (mcp.toolsError) void mcp.refetchTools();
     if (publication.isError) void publication.refetch();
+    if (actions.isError) void actions.refetch();
   };
   const loading =
     config.isLoading ||
     tools.isInitialLoading ||
     mcp.serversLoading ||
-    publication.isInitialLoading;
+    publication.isInitialLoading ||
+    actions.isInitialLoading;
   const ownership = (item: AgentItem) => {
     const dbId = servers?.[item.id]?.dbId;
     const status = dbId ? metadata?.originals[dbId] : undefined;
     return dbId && status ? { source: dbId, status } : undefined;
   };
   const publisher = (item: AgentItem) => {
+    if (item.kind === 'action') {
+      return item.catalogAction?.private
+        ? user?.name || user?.username || localize('com_ui_hub_you')
+        : localize('com_ui_hub_publisher');
+    }
     const server = servers?.[item.id];
     if (server?.source === 'yaml' || server?.source === 'config') {
       return localize('com_ui_hub_platform');
@@ -148,6 +199,7 @@ export default function CapabilityHub() {
   list.delete('tab');
   const search = list.toString();
   const back = { pathname: '/capability-hub', search };
+  const detailOpen = Boolean(name || actionId);
   const view = params.get('view');
   const section =
     view === 'mine' || view === 'favorites' || (view === 'review' && reviewer)
@@ -175,12 +227,47 @@ export default function CapabilityHub() {
   };
   const marketplace = (
     <Marketplace
-      catalog={market}
-      ownedCatalog={originals}
+      catalog={[
+        ...market,
+        ...(actions.data ?? []).filter((entry) => !entry.private).map(actionItem),
+      ]}
+      ownedCatalog={[
+        ...originals,
+        ...(actions.data ?? []).filter((entry) => entry.private).map(actionItem),
+      ]}
       kinds={HUB_KINDS}
+      onCreateAction={
+        actionCreationAllowed
+          ? (trigger) => {
+              actionTrigger.current = trigger;
+              setActionDialogOpen(true);
+            }
+          : undefined
+      }
       review={
         reviewer
-          ? { count: pending.data?.pages[0]?.pendingCount, content: <Review user={reviewer} /> }
+          ? {
+              count:
+                (pending.data?.pages[0]?.pendingCount ?? 0) + (actionReviews.data?.length ?? 0),
+              content: actionEnabled ? (
+                <Tabs defaultValue="mcp" className="mx-auto w-full max-w-4xl">
+                  <TabsList>
+                    <TabsTrigger value="mcp">{localize('com_ui_mcp_servers')}</TabsTrigger>
+                    <TabsTrigger value="action">
+                      {localize('com_ui_tools_kind_actions')}
+                    </TabsTrigger>
+                  </TabsList>
+                  <TabsContent value="mcp">
+                    <Review user={reviewer} />
+                  </TabsContent>
+                  <TabsContent value="action">
+                    <ActionReview />
+                  </TabsContent>
+                </Tabs>
+              ) : (
+                <Review user={reviewer} />
+              ),
+            }
           : undefined
       }
       loading={loading}
@@ -200,31 +287,65 @@ export default function CapabilityHub() {
       native={
         showAgents
           ? {
-              grid: !name && <AgentMarketplace search={term} />,
+              grid: !detailOpen && <AgentMarketplace search={term} />,
               renderMixed: (view, search, catalog) =>
-                name ? catalog() : <Agents view={view} search={search} catalog={catalog} />,
+                detailOpen ? catalog() : <Agents view={view} search={search} catalog={catalog} />,
             }
           : undefined
       }
-      renderCard={(card, favorite, toggle) => (
-        <Card
-          item={card}
-          publisher={publisher(card)}
-          favorite={favorite}
-          toggle={toggle}
-          status={ownership(card)?.status}
-          search={search}
-        />
-      )}
+      renderCard={(card, favorite, toggle) => {
+        const status =
+          card.kind === 'action' ? card.catalogAction?.status : ownership(card)?.status;
+        return (
+          <Card
+            item={card}
+            publisher={publisher(card)}
+            favorite={favorite}
+            toggle={toggle}
+            status={status === 'draft' ? 'unpublished' : status}
+            search={search}
+          />
+        );
+      }}
     />
   );
 
   return (
     <main className="bg-surface-canvas flex h-full min-h-0 flex-col">
-      <div hidden={Boolean(name)} className={name ? 'hidden' : 'contents'}>
+      <div hidden={detailOpen} className={detailOpen ? 'hidden' : 'contents'}>
         <h1 className="sr-only">{localize('com_ui_capability_hub')}</h1>
         {showAgents ? <AgentHost>{marketplace}</AgentHost> : marketplace}
       </div>
+      {actionCreationAllowed && (actionDialogOpen || creatingAction) && (
+        <ActionForm
+          trigger={actionTrigger}
+          close={() => {
+            setActionDialogOpen(false);
+            if (creatingAction) navigate(back, { replace: true });
+          }}
+        />
+      )}
+      {actionId && (
+        <div className="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto">
+          {action.data ? (
+            <ActionDetail
+              key={action.data.id}
+              action={action.data}
+              publisher={publisher(actionItem(action.data))}
+              back={back}
+              canEdit={action.data.private && canCreateAction}
+              editing={actionMatch?.params['*'] === 'edit' ? actionTab : undefined}
+            />
+          ) : (
+            <Missing
+              loading={action.isInitialLoading || config.isLoading}
+              failed={action.isError}
+              retry={() => void action.refetch()}
+              back={back}
+            />
+          )}
+        </div>
+      )}
       {name && (
         // A stable gutter keeps the page from shifting sideways when a tab grows past the fold.
         <div className="min-h-0 flex-1 [scrollbar-gutter:stable] overflow-y-auto">

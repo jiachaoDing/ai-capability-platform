@@ -23,6 +23,13 @@ import type {
   ResponseReviewDecisionReceipt,
 } from './types/responseReview';
 import type {
+  CatalogAction,
+  CatalogActionDecision,
+  CatalogActionInput,
+  CatalogActionReview,
+  CatalogActionSummary,
+} from './actionCatalog';
+import type {
   TTracePage,
   TTracePageParams,
   TTraceAvailability,
@@ -66,6 +73,52 @@ import * as r from './roles';
 
 export function listAgentChannels(agentId: string): Promise<AgentChannel[]> {
   return request.get(endpoints.agentChannels(agentId));
+}
+
+export function listCatalogActions(): Promise<CatalogActionSummary[]> {
+  return request.get(endpoints.actionCatalog());
+}
+
+export function getCatalogAction(id: string): Promise<CatalogAction> {
+  return request.get(endpoints.actionCatalog(id));
+}
+
+export function saveCatalogAction(data: CatalogActionInput, id?: string): Promise<CatalogAction> {
+  return id
+    ? request.patch(endpoints.actionCatalog(id), data)
+    : request.post(endpoints.actionCatalog(), data);
+}
+
+export function submitCatalogAction(id: string, version: number): Promise<void> {
+  return request.post(endpoints.actionCatalogPublication(id), { version });
+}
+
+export function withdrawCatalogAction(id: string, review: string): Promise<void> {
+  return request.delete(endpoints.actionCatalogPublication(id, review));
+}
+
+export function unpublishCatalogAction(id: string): Promise<void> {
+  return request.delete(endpoints.actionCatalogPublication(id));
+}
+
+export function listCatalogActionReviews(): Promise<CatalogActionReview[]> {
+  return request.get(endpoints.actionCatalogReviews());
+}
+
+export function decideCatalogAction(
+  id: string,
+  review: string,
+  decision: CatalogActionDecision,
+): Promise<void> {
+  return request.post(endpoints.actionCatalogReviews(id, review), decision);
+}
+
+export function configureCatalogAction(
+  id: string,
+  credential?: { key: string; version: number },
+): Promise<void> {
+  const url = endpoints.actionCatalogKey(id);
+  return credential ? request.put(url, credential) : request.delete(url);
 }
 
 export function getResponseReview(responseId: string): Promise<ResponseReviewView> {

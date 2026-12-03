@@ -1,11 +1,14 @@
+import { Link } from 'react-router-dom';
 import type { AgentItem, BuiltinItem } from '../items/types';
 import type { McpCatalog } from './sections/McpSection';
 import BuiltinSection, { BuiltinDetails } from './sections/BuiltinSection';
+import { ActionKey, authLabels } from '~/components/CapabilityHub/Action';
 import ToolSection, { ToolDetails } from './sections/ToolSection';
 import McpSection, { McpDetails } from './sections/McpSection';
 import ActionSection from './sections/ActionSection';
 import SkillSection from './sections/SkillSection';
 import { useAgentFileEntries } from '../hooks';
+import { useLocalize } from '~/hooks';
 
 interface Props {
   item: AgentItem;
@@ -26,7 +29,28 @@ export default function ItemDialogBody({ item, agentId, onClose }: Props) {
   if (item.kind === 'mcp') {
     return <McpSection item={item} />;
   }
+  if (item.catalogAction) return <CatalogActionBody item={item.catalogAction} />;
   return <ActionSection item={item} agentId={agentId} onClose={onClose} />;
+}
+
+function CatalogActionBody({
+  item,
+}: {
+  item: NonNullable<Extract<AgentItem, { kind: 'action' }>['catalogAction']>;
+}) {
+  const localize = useLocalize();
+  return (
+    <div className="grid gap-3">
+      <p>{localize(authLabels[item.auth])}</p>
+      {item.auth === 'user' && <ActionKey action={item} />}
+      <Link
+        className="w-fit underline"
+        to={`/capability-hub/action/${encodeURIComponent(item.id)}`}
+      >
+        {localize('com_ui_capability_hub')}
+      </Link>
+    </div>
+  );
 }
 
 function AgentBuiltin({ item, agentId }: { item: BuiltinItem; agentId: string }) {

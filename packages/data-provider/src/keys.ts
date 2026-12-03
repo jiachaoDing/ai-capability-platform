@@ -1,4 +1,7 @@
 export enum QueryKeys {
+  actionCatalog = 'actionCatalog',
+  actionCatalogDetail = 'actionCatalogDetail',
+  actionCatalogReviews = 'actionCatalogReviews',
   slackApps = 'slackApps',
   slackWorkspaces = 'slackWorkspaces',
   agentChannelWorkspaceRoutes = 'agentChannelWorkspaceRoutes',
@@ -155,6 +158,7 @@ export const DynamicQueryKeys = {
 } as const;
 
 export enum MutationKeys {
+  actionCatalogWrite = 'actionCatalogWrite',
   submitMCPPublication = 'submitMCPPublication',
   withdrawMCPPublication = 'withdrawMCPPublication',
   reviewMCPPublication = 'reviewMCPPublication',

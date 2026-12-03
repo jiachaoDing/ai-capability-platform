@@ -1,5 +1,6 @@
 import {
   Constants,
+  catalogActionId,
   splitMCPToolKey,
   normalizeServerName,
   buildServerNameAliases,
@@ -188,7 +189,11 @@ export function deriveSelectedItems(
     if (item.kind === 'tool') return isToolSelected(item, form);
     if (item.kind === 'mcp') return isMcpSelected(item, form, allServerNames);
     if (item.kind === 'skill') return isSkillSelected(item, form);
-    if (item.kind === 'action') return isActionSelected(item, agentActions);
+    if (item.kind === 'action') {
+      return item.catalogAction
+        ? form.tools.some((tool) => catalogActionId(tool) === item.id)
+        : isActionSelected(item, agentActions);
+    }
     return false;
   });
 

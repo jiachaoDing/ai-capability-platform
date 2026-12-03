@@ -1,4 +1,5 @@
 export * from './credentials';
+export * from './catalog';
 export * from './crypto';
 export * from './protection';
 export * from './signin';

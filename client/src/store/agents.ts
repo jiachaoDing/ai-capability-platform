@@ -1,6 +1,8 @@
+import { useStore } from 'jotai';
 import { Constants } from 'librechat-data-provider';
 import { atomFamily, useRecoilCallback } from 'recoil';
 import type { TEphemeralAgent } from 'librechat-data-provider';
+import { actionToolsByConversation } from '~/components/Chat/Input/Composer/actionSelection';
 import { logger } from '~/utils';
 
 export const ephemeralAgentByConvoId = atomFamily<TEphemeralAgent | null, string>({
@@ -33,6 +35,7 @@ export function useUpdateEphemeralAgent() {
  * from the "new" conversation template to a specified conversation ID.
  */
 export function useApplyNewAgentTemplate() {
+  const actions = useStore();
   const applyTemplate = useRecoilCallback(
     ({ snapshot, set }) =>
       async (
@@ -53,12 +56,17 @@ export function useApplyNewAgentTemplate() {
           // getPromise reads the value without subscribing
           const agentTemplate =
             ephemeralAgentState ?? (await snapshot.getPromise(ephemeralAgentByConvoId(sourceId)));
+          actions.set(
+            actionToolsByConversation(targetId),
+            ephemeralAgentState?.actionTools ?? actions.get(actionToolsByConversation(sourceId)),
+          );
 
           // 2. Check if a template state actually exists
           if (agentTemplate) {
             logger.log('agents', `Applying agent template to "${targetId}":`, agentTemplate);
             // 3. Set the state for the target conversation ID using the template value
-            set(ephemeralAgentByConvoId(targetId), agentTemplate);
+            const { actionTools: _actionTools, ...template } = agentTemplate;
+            set(ephemeralAgentByConvoId(targetId), template);
           } else {
             // 4. Handle the case where the "new" template has no agent state (is null)
             logger.warn(
@@ -79,7 +87,7 @@ export function useApplyNewAgentTemplate() {
           set(ephemeralAgentByConvoId(targetId), null);
         }
       },
-    [],
+    [actions],
   );
 
   return applyTemplate;
@@ -91,14 +99,17 @@ export function useApplyNewAgentTemplate() {
  * Returns a Loadable object synchronously.
  */
 export function useGetEphemeralAgent() {
+  const actions = useStore();
   const getEphemeralAgent = useRecoilCallback(
     ({ snapshot }) =>
       (conversationId: string): TEphemeralAgent | null => {
         logger.log('agents', `[useGetEphemeralAgent] Getting loadable for ID: ${conversationId}`);
         const agentLoadable = snapshot.getLoadable(ephemeralAgentByConvoId(conversationId));
-        return agentLoadable.contents as TEphemeralAgent | null;
+        const agent = agentLoadable.contents as TEphemeralAgent | null;
+        const actionTools = actions.get(actionToolsByConversation(conversationId));
+        return actionTools.length > 0 ? { ...agent, actionTools } : agent;
       },
-    [],
+    [actions],
   );
 
   return getEphemeralAgent;

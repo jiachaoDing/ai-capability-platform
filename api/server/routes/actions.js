@@ -1,8 +1,10 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
 const { logger } = require('@librechat/data-schemas');
-const { CacheKeys } = require('librechat-data-provider');
+const { CacheKeys, Permissions, PermissionTypes } = require('librechat-data-provider');
 const {
+  createActionCatalogHandler,
+  generateCheckAccess,
   getBasePath,
   getAccessToken,
   setOAuthSession,
@@ -12,14 +14,61 @@ const {
   validateOAuthSession,
   OAUTH_SESSION_COOKIE,
 } = require('@librechat/api');
-const { findToken, updateToken, createToken } = require('~/models');
-const { requireJwtAuth } = require('~/server/middleware');
+const { strictConfigMiddleware, requireJwtAuth } = require('~/server/middleware');
+const db = require('~/models');
+const { findToken, updateToken, createToken } = db;
 const { getActionFlowStateManager } = require('~/config');
 const { getLogStores } = require('~/cache');
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET;
 const OAUTH_CSRF_COOKIE_PATH = '/api/actions';
+
+const canUse = generateCheckAccess({
+  permissionType: PermissionTypes.AGENTS,
+  permissions: [Permissions.USE],
+  getRoleByName: db.getRoleByName,
+});
+const canCreate = generateCheckAccess({
+  permissionType: PermissionTypes.AGENTS,
+  permissions: [Permissions.USE, Permissions.CREATE],
+  getRoleByName: db.getRoleByName,
+});
+const catalog = (route) => createActionCatalogHandler(route, db);
+router.get('/catalog', requireJwtAuth, canUse, strictConfigMiddleware, catalog('list'));
+router.post('/catalog', requireJwtAuth, canCreate, strictConfigMiddleware, catalog('create'));
+router.get('/catalog/review', requireJwtAuth, strictConfigMiddleware, catalog('reviews'));
+router.post(
+  '/catalog/review/:id/:request',
+  requireJwtAuth,
+  strictConfigMiddleware,
+  catalog('decide'),
+);
+router.get('/catalog/:id', requireJwtAuth, canUse, strictConfigMiddleware, catalog('detail'));
+router.patch('/catalog/:id', requireJwtAuth, canCreate, strictConfigMiddleware, catalog('edit'));
+router.post(
+  '/catalog/:id/publication',
+  requireJwtAuth,
+  canCreate,
+  strictConfigMiddleware,
+  catalog('submit'),
+);
+router.delete(
+  '/catalog/:id/publication/:request',
+  requireJwtAuth,
+  canCreate,
+  strictConfigMiddleware,
+  catalog('withdraw'),
+);
+router.delete('/catalog/:id/publication', requireJwtAuth, catalog('unpublish'));
+router.put('/catalog/:id/key', requireJwtAuth, canUse, strictConfigMiddleware, catalog('connect'));
+router.delete(
+  '/catalog/:id/key',
+  requireJwtAuth,
+  canUse,
+  strictConfigMiddleware,
+  catalog('disconnect'),
+);
 
 /**
  * Sets a CSRF cookie binding the action OAuth flow to the current browser session.

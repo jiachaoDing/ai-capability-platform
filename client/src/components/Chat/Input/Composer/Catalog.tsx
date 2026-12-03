@@ -16,10 +16,11 @@ import type { FileView } from './Files';
 import MarketplaceCatalog from '~/components/SidePanel/Agents/Tools/MarketplaceCatalog';
 import { matchesView } from '~/components/SidePanel/Agents/Tools/items/filtering';
 import { itemKey } from '~/components/SidePanel/Agents/Tools/items/selectors';
+import { actionItem } from '~/components/CapabilityHub/Action';
 import { useLocalize, useToolFavorites } from '~/hooks';
 import FileGrid, { FILE_VIEWS } from './Files';
 
-export type CatalogSection = 'skill' | 'mcp' | 'files';
+export type CatalogSection = 'skill' | 'mcp' | 'action' | 'files';
 
 type View = NonNullable<ItemFilter['view']>;
 
@@ -33,18 +34,21 @@ const VIEWS: Array<{ value: View; labelKey: TranslationKeys }> = [
 const TITLE: Record<CatalogSection, TranslationKeys> = {
   skill: 'com_ui_skills',
   mcp: 'com_ui_mcp_servers',
+  action: 'com_ui_tools_kind_actions',
   files: 'com_ui_composer_files',
 };
 
 const SEARCH: Record<CatalogSection, TranslationKeys> = {
   skill: 'com_ui_composer_search_skills',
   mcp: 'com_ui_composer_search_mcp',
+  action: 'com_ui_action_search',
   files: 'com_ui_composer_search_files',
 };
 
 const FILTER: Record<CatalogSection, TranslationKeys> = {
   skill: 'com_ui_skills_filter',
   mcp: 'com_ui_composer_mcp_filter',
+  action: 'com_ui_action_filter',
   files: 'com_ui_composer_files_filter',
 };
 
@@ -52,6 +56,7 @@ const FILTER: Record<CatalogSection, TranslationKeys> = {
  *  catalog record (a skill staged by name before the catalog loaded) have no
  *  card to show and are left to the chip in the bar. */
 function toItem(entry: PaletteEntry): AgentItem | null {
+  if (entry.section === 'action' && entry.action) return actionItem(entry.action);
   if (entry.section === 'skill') {
     if (entry.skill == null) {
       return null;
@@ -96,7 +101,7 @@ function EntryGrid({
   query,
   view,
 }: {
-  section: 'skill' | 'mcp';
+  section: 'skill' | 'mcp' | 'action';
   entries: PaletteEntry[];
   query: string;
   view: View;
@@ -247,14 +252,15 @@ export default function Catalog({
     }
   }
   const current = section ?? shown;
-  const viewOptions = useMemo(
-    () =>
-      (current === 'files' ? FILE_VIEWS : VIEWS).map((option) => ({
+  const viewOptions = useMemo(() => {
+    const views = current === 'files' ? FILE_VIEWS : VIEWS;
+    return views
+      .filter(({ value }) => current !== 'action' || value !== 'favorites')
+      .map((option) => ({
         value: option.value,
         label: localize(option.labelKey),
-      })),
-    [current, localize],
-  );
+      }));
+  }, [current, localize]);
   const query = search.trim().toLowerCase();
 
   /* Focus goes back to the message field only after a mouse or keyboard close:

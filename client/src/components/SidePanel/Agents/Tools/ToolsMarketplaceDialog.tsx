@@ -1,13 +1,11 @@
 import { useMemo, useCallback } from 'react';
 import { useFormContext } from 'react-hook-form';
-import { AgentCapabilities, removeCodeExecutionCaller } from 'librechat-data-provider';
+import { OGDialog, OGDialogTitle, OGDialogContent, OGDialogDescription } from '@librechat/client';
 import {
-  OGDialog,
-  OGDialogTitle,
-  OGDialogContent,
-  OGDialogDescription,
-  useToastContext,
-} from '@librechat/client';
+  AgentCapabilities,
+  removeCodeExecutionCaller,
+  setCatalogActionTools,
+} from 'librechat-data-provider';
 import type { CapabilityFileCounts } from './items/capabilities';
 import type { AgentItem } from './items/types';
 import type { AgentForm } from '~/common';
@@ -22,10 +20,7 @@ import { useAgentFileEntries, useAgentItems, useUninstallToolCredentials } from 
 import { setSubagentsEnabled, removeHandoffs } from './items/orchestration';
 import { requiresFileManagerRemoval } from './items/capabilities';
 import { computeToggleAction } from './items/mutations';
-import { useAgentPanelContext } from '~/Providers';
 import ItemDialog from './ItemDialog/ItemDialog';
-import { NEW_ACTION_ID } from './items/types';
-import { isEphemeralAgent } from '~/common';
 import Marketplace from './Marketplace';
 import { useLocalize } from '~/hooks';
 
@@ -41,31 +36,11 @@ export default function ToolsMarketplaceDialog({
   agentId,
 }: ToolsMarketplaceDialogProps) {
   const localize = useLocalize();
-  const { showToast } = useToastContext();
   const { getValues, setValue } = useFormContext<AgentForm>();
   const uninstallToolCredentials = useUninstallToolCredentials();
 
   /** Skills are excluded here — they have their own picker (`SkillsDialog`). */
-  const { agentsConfig } = useAgentPanelContext();
   const { catalog, selected: selectedItems } = useAgentItems({ agentId });
-
-  const createAction = useCallback((): AgentItem | undefined => {
-    /** Actions are persisted against the agent id, so an unsaved agent has
-     * nothing to attach them to — surface the save-first error instead of
-     * letting the editor fail on submit. */
-    if (isEphemeralAgent(agentId)) {
-      showToast({ message: localize('com_agents_no_agent_id_error'), status: 'error' });
-      return;
-    }
-    return {
-      kind: 'action',
-      id: NEW_ACTION_ID,
-      name: localize('com_ui_new_action'),
-      description: '',
-      iconKey: 'action',
-      endpointCount: 0,
-    };
-  }, [agentId, localize, showToast]);
 
   const selectedIds = useMemo(() => new Set(selectedItems.map(itemKey)), [selectedItems]);
   const { knowledgeFiles, codeFiles } = useAgentFileEntries();
@@ -77,6 +52,19 @@ export default function ToolsMarketplaceDialog({
   const handleToggle = useCallback(
     (item: AgentItem, openDetail: (item: AgentItem) => void) => {
       const selected = selectedIds.has(itemKey(item));
+      if (item.kind === 'action' && item.catalogAction) {
+        const current = (getValues('tools') ?? []) as string[];
+        setValue(
+          'tools',
+          setCatalogActionTools(
+            current,
+            item.id,
+            selected ? undefined : item.catalogAction.operations,
+          ),
+          { shouldDirty: true },
+        );
+        return;
+      }
       /** A file-backed built-in cannot be switched off by its flag while it holds
        * files — the row would stay selected and the save would disagree with it — so
        * send the user to the dialog that manages those files, as the tools list does. */
@@ -155,8 +143,7 @@ export default function ToolsMarketplaceDialog({
 
   const handleCardClick = useCallback(
     (item: AgentItem, openDetail: (item: AgentItem) => void) => {
-      /** Actions have no simple enable toggle — clicking always opens the editor. */
-      if (item.kind === 'action') {
+      if (item.kind === 'action' && !item.catalogAction) {
         openDetail(item);
         return;
       }
@@ -204,11 +191,6 @@ export default function ToolsMarketplaceDialog({
           catalog={catalog}
           selectedIds={selectedIds}
           onSelect={handleCardClick}
-          createAction={
-            agentsConfig?.capabilities?.includes(AgentCapabilities.actions)
-              ? createAction
-              : undefined
-          }
           renderDetail={(item, close) => (
             <ItemDialog item={item} agentId={agentId} onClose={close} />
           )}

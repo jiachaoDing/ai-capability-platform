@@ -1,5 +1,5 @@
-import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { dataService, EModelEndpoint, QueryKeys, SystemRoles } from 'librechat-data-provider';
 import {
@@ -14,6 +14,7 @@ import {
 import type {
   Agent,
   AgentListResponse,
+  CatalogAction,
   MCPPublicationCatalog,
   MCPReviewDetail,
   MCPServersListResponse,
@@ -32,6 +33,7 @@ const mockToggleFavorite = jest.fn();
 let mockLoading = false;
 let mockError = false;
 let mockDesktop = true;
+let mockCanCreateMcp = true;
 let mockRole: SystemRoles = SystemRoles.USER;
 let mockShowAgents = false;
 let mockPins: { agentId: string }[] = [];
@@ -66,6 +68,12 @@ jest.mock('librechat-data-provider', () => {
       getMCPReview: jest.fn(),
       reviewMCPPublication: jest.fn(),
       getMarketplaceAgents: jest.fn(),
+      listCatalogActions: jest.fn(async () => []),
+      listCatalogActionReviews: jest.fn(async () => []),
+      getCatalogAction: jest.fn(),
+      saveCatalogAction: jest.fn(),
+      submitCatalogAction: jest.fn(),
+      configureCatalogAction: jest.fn(),
       getAgentById: jest.fn(),
     },
   };
@@ -75,7 +83,8 @@ jest.mock('~/hooks', () => ({
   useLocalize: () => (key: string) => key,
   useAuthContext: () => ({ user: { id: 'user', role: mockRole } }),
   useGetAgentsConfig: () => ({ agentsConfig: { capabilities: ['tools', 'actions'] } }),
-  useHasAccess: () => true,
+  useHasAccess: ({ permissionType, permission }: { permissionType: string; permission: string }) =>
+    permissionType === 'MCP_SERVERS' && permission === 'CREATE' ? mockCanCreateMcp : true,
   useHasMemoryAccess: () => false,
   useShowMarketplace: () => mockShowAgents,
   useFavorites: () => ({
@@ -99,7 +108,7 @@ jest.mock('~/hooks', () => ({
 }));
 
 jest.mock('~/hooks/AuthContext', () => ({
-  useAuthContext: () => ({ user: { id: 'user' } }),
+  useAuthContext: () => ({ user: { id: 'user', role: mockRole } }),
 }));
 
 jest.mock('~/data-provider', () => ({
@@ -142,15 +151,6 @@ jest.mock('@librechat/client', () => ({
   ...jest.requireActual('@librechat/client'),
   useMediaQuery: () => mockDesktop,
   TooltipAnchor: ({ render }: { render: ReactNode }) => render,
-  DropdownPopup: ({ items }: { items: Array<{ label: string; onClick: () => void }> }) => (
-    <div aria-label="creation options">
-      {items.map(({ label, onClick }) => (
-        <button type="button" key={label} onClick={onClick}>
-          {label}
-        </button>
-      ))}
-    </div>
-  ),
 }));
 
 jest.mock('~/components/SidePanel/Agents/Tools/ItemDialog/ItemDialog', () => ({
@@ -180,13 +180,27 @@ jest.mock('~/components/SidePanel/Agents/Tools/ItemDialog/AddMcpServerDialog', (
     open ? <div role="dialog" aria-label="Create MCP" /> : null,
 }));
 
+function HubLocation() {
+  const { pathname, search } = useLocation();
+  return (
+    <span hidden data-testid="hub-location">
+      {pathname}
+      {search}
+    </span>
+  );
+}
+
 function hub(servers = mockServers, catalog = publications, path = '/capability-hub') {
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   query.setQueryData([QueryKeys.mcpServers], servers);
+  query.setQueryData([QueryKeys.actionCatalog, 'user'], []);
   query.setQueryData([QueryKeys.mcpPublicationCatalog, 'user', undefined], catalog);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={query}>
-      <MemoryRouter initialEntries={[path]}>{children}</MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
+        {children}
+        <HubLocation />
+      </MemoryRouter>
     </QueryClientProvider>
   );
   return { ...render(<CapabilityHub />, { wrapper }), wrapper };
@@ -229,6 +243,7 @@ describe('Capability Hub', () => {
     mockLoading = false;
     mockError = false;
     mockDesktop = true;
+    mockCanCreateMcp = true;
     mockRole = SystemRoles.USER;
     mockShowAgents = false;
     mockPins = [];
@@ -723,14 +738,211 @@ describe('Capability Hub', () => {
     expect(screen.getAllByText('string')[0]).toBeVisible();
   });
 
-  test('offers MCP creation but no action tied to an Agent', () => {
+  test.each([true, false])('offers direct MCP and Action creation (desktop: %s)', (desktop) => {
+    mockDesktop = desktop;
     hub();
-    expect(screen.queryByLabelText('creation options')).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: 'com_ui_tools_new_action' }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'com_ui_tools_new_action' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_hub_new_mcp' }));
     expect(screen.getByRole('dialog', { name: 'Create MCP' })).toBeInTheDocument();
+  });
+
+  test.each([true, false])('shows why MCP creation is unavailable (desktop: %s)', (desktop) => {
+    mockDesktop = desktop;
+    mockCanCreateMcp = false;
+    hub();
+
+    const mcp = screen.getByRole('button', { name: 'com_ui_hub_new_mcp' });
+    expect(mcp).toBeVisible();
+    expect(mcp).toBeDisabled();
+    expect(mcp).toHaveAccessibleDescription('com_ui_hub_mcp_create_requires_permission');
+    expect(screen.getByRole('button', { name: 'com_ui_tools_new_action' })).toBeEnabled();
+    fireEvent.click(mcp);
+    expect(screen.queryByRole('dialog', { name: 'Create MCP' })).not.toBeInTheDocument();
+  });
+
+  test('opens an Action from the Hub and keeps the browse filters on return', async () => {
+    const url = 'https://weather.example.test/';
+    const entry: CatalogAction = {
+      id: 'p' + 'a'.repeat(24),
+      name: 'Weather API',
+      description: 'Look up weather forecasts.',
+      spec: JSON.stringify({
+        openapi: '3.0.0',
+        servers: [{ url }],
+        paths: {
+          '/forecast': {
+            get: {
+              operationId: 'getForecast',
+              parameters: [{ name: 'city', in: 'query', schema: { type: 'string' } }],
+            },
+          },
+          '/weather': { get: { operationId: 'getCurrentWeather' } },
+        },
+      }),
+      url,
+      auth: 'none',
+      configured: true,
+      private: false,
+      version: 1,
+      operations: ['getForecast', 'getCurrentWeather'],
+    };
+    jest.mocked(dataService.listCatalogActions).mockResolvedValueOnce([entry]);
+    jest.mocked(dataService.getCatalogAction).mockResolvedValueOnce(entry);
+    hub(mockServers, publications, '/capability-hub?kind=action&q=Weather');
+
+    await userEvent.click(await screen.findByRole('link', { name: entry.name }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: entry.name })).toHaveFocus());
+    const overview = screen.getByRole('tab', { name: 'com_ui_hub_overview', selected: true });
+    expect(within(screen.getByRole('tabpanel')).getByText(entry.description)).toBeVisible();
+    expect(
+      within(screen.getByRole('complementary')).getByText('com_ui_action_auth_none'),
+    ).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'com_ui_edit' })).not.toBeInTheDocument();
+
+    act(() => overview.focus());
+    await userEvent.keyboard('{ArrowRight}{Enter}');
+    expect(screen.getByRole('tab', { name: 'com_ui_tools', selected: true })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: /getForecast/ }));
+    expect(screen.getByText('city')).toBeVisible();
+    await userEvent.click(screen.getByRole('tab', { name: 'com_ui_hub_integration' }));
+    expect(screen.getByText(entry.url)).toBeVisible();
+    await userEvent.click(screen.getByText('com_ui_action_spec'));
+    expect(screen.getByText(entry.spec)).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: /com_ui_favorite · Weather API/ }));
+    expect(mockToggleFavorite).toHaveBeenCalledWith(expect.objectContaining({ id: entry.id }));
+    await userEvent.click(screen.getByRole('link', { name: 'com_ui_capability_hub' }));
+    expect(screen.getByTestId('hub-location')).toHaveTextContent(
+      '/capability-hub?kind=action&q=Weather',
+    );
+  });
+
+  test('opens an existing draft directly in Publishing and reflects a successful submission', async () => {
+    const entry: CatalogAction = {
+      id: 'd' + 'b'.repeat(24),
+      name: 'Draft API',
+      description: '',
+      spec: '{"openapi":"3.0.0"}',
+      url: 'https://weather.example.test/',
+      auth: 'none',
+      configured: true,
+      private: true,
+      version: 3,
+      operations: ['getForecast'],
+      status: 'draft',
+    };
+    let action = entry;
+    jest.mocked(dataService.getCatalogAction).mockImplementation(async () => action);
+    jest.mocked(dataService.submitCatalogAction).mockImplementationOnce(async () => {
+      action = { ...entry, status: 'pending', request: 'review' };
+    });
+    const path = `/capability-hub/action/${entry.id}`;
+    hub(mockServers, publications, `${path}?view=mine`);
+
+    const trigger = await screen.findByRole('link', { name: 'com_ui_hub_manage_publishing' });
+    await userEvent.click(trigger);
+    const dialog = within(screen.getByRole('dialog', { name: 'com_ui_action_edit' }));
+    expect(
+      dialog.getByRole('tab', { name: 'com_ui_hub_publishing', selected: true }),
+    ).toBeVisible();
+    await userEvent.click(dialog.getByRole('button', { name: 'com_ui_action_submit' }));
+    expect(dataService.submitCatalogAction).toHaveBeenCalledWith(entry.id, entry.version);
+    expect(await dialog.findByRole('button', { name: 'com_ui_action_withdraw' })).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(screen.getByText('com_ui_hub_status_pending')).toBeVisible();
+    expect(screen.getByTestId('hub-location')).toHaveTextContent(`${path}?view=mine`);
+    jest.mocked(dataService.getCatalogAction).mockReset();
+  });
+
+  test('opens Action API key settings from the detail header and reflects changes', async () => {
+    const entry: CatalogAction = {
+      id: 'p' + 'c'.repeat(24),
+      name: 'Protected API',
+      description: '',
+      spec: '{"openapi":"3.0.0"}',
+      url: 'https://weather.example.test/',
+      auth: 'user',
+      configured: false,
+      private: false,
+      version: 2,
+      operations: ['getForecast'],
+    };
+    let configured = false;
+    jest.mocked(dataService.getCatalogAction).mockImplementation(async () => ({
+      ...entry,
+      configured,
+    }));
+    jest.mocked(dataService.configureCatalogAction).mockImplementation(async (_id, credential) => {
+      configured = credential != null;
+    });
+    hub(mockServers, publications, `/capability-hub/action/${entry.id}`);
+
+    const trigger = await screen.findByRole('button', { name: 'com_ui_hub_connect' });
+    await userEvent.click(trigger);
+    const dialog = within(screen.getByRole('dialog', { name: entry.name }));
+    fireEvent.change(dialog.getByLabelText('com_ui_action_key'), { target: { value: 'example' } });
+    await userEvent.click(dialog.getByRole('button', { name: 'com_ui_save' }));
+    expect(dataService.configureCatalogAction).toHaveBeenCalledWith(entry.id, {
+      key: 'example',
+      version: entry.version,
+    });
+    const remove = await dialog.findByRole('button', { name: 'com_ui_action_remove_key' });
+    expect(dialog.getByLabelText('com_ui_action_key')).toHaveValue('');
+    await userEvent.click(remove);
+    await waitFor(() => expect(remove).not.toBeInTheDocument());
+    expect(dataService.configureCatalogAction).toHaveBeenLastCalledWith(entry.id);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveFocus());
+    jest.mocked(dataService.getCatalogAction).mockReset();
+  });
+
+  test('creates and prepares an Action for publishing in the same dialog', async () => {
+    const id = 'd' + 'a'.repeat(24);
+    const spec = '{"openapi":"3.0.0"}';
+    const entry = {
+      id,
+      name: 'Forecast',
+      description: '',
+      spec,
+      url: 'https://example.com/',
+      auth: 'author' as const,
+      configured: true,
+      private: true,
+      version: 1,
+      operations: ['forecast'],
+    };
+    jest.mocked(dataService.saveCatalogAction).mockResolvedValueOnce(entry);
+    jest.mocked(dataService.getCatalogAction).mockResolvedValueOnce(entry);
+    hub(mockServers, publications, '/capability-hub?q=Weather');
+
+    const trigger = screen.getByRole('button', { name: 'com_ui_tools_new_action' });
+    await userEvent.click(trigger);
+    const dialog = within(screen.getByRole('dialog', { name: 'com_ui_tools_new_action' }));
+    expect(screen.getByTestId('hub-location')).toHaveTextContent('/capability-hub?q=Weather');
+    fireEvent.change(dialog.getByLabelText('com_ui_name'), { target: { value: 'Forecast' } });
+    await userEvent.click(dialog.getByRole('button', { name: 'com_ui_create' }));
+    expect(
+      dialog.getByRole('tab', { name: 'com_ui_hub_connection', selected: true }),
+    ).toBeVisible();
+    fireEvent.change(dialog.getByLabelText('com_ui_action_spec'), { target: { value: spec } });
+    fireEvent.change(dialog.getByLabelText('com_ui_action_auth'), { target: { value: 'author' } });
+    fireEvent.change(dialog.getByLabelText('com_ui_action_key'), {
+      target: { value: 'fake-author-key' },
+    });
+    await userEvent.click(dialog.getByRole('button', { name: 'com_ui_create' }));
+    expect(await screen.findByRole('dialog', { name: 'com_ui_action_edit' })).toBeVisible();
+    expect(dataService.saveCatalogAction).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Forecast', auth: 'author', key: 'fake-author-key' }),
+      undefined,
+    );
+    expect(dialog.getByLabelText('com_ui_action_key')).toHaveValue('');
+    await userEvent.click(dialog.getByRole('tab', { name: 'com_ui_hub_publishing' }));
+    expect(await dialog.findByRole('button', { name: 'com_ui_action_submit' })).toBeVisible();
+    expect(screen.getByTestId('hub-location')).toHaveTextContent('/capability-hub?q=Weather');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   test('reports loading and retries a failed catalog source', () => {

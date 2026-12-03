@@ -11,10 +11,10 @@ import type { EndpointFileConfig, TConversation, TFile } from 'librechat-data-pr
 import type { ExtendedFile } from '../core/files';
 
 /** A section of the composer palette's catalog. */
-export type PaletteSection = 'tool' | 'skill' | 'mcp';
+export type PaletteSection = 'tool' | 'skill' | 'mcp' | 'action';
 
 /** A "Show all" dialog the palette can hand the list over to. */
-export type PaletteCatalogSection = 'skill' | 'mcp' | 'files';
+export type PaletteCatalogSection = 'skill' | 'mcp' | 'action' | 'files';
 
 /** A refinement drawn on a palette row, such as a tool's configure action. */
 export interface PaletteModeView {

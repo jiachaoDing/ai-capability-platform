@@ -18,6 +18,8 @@ import type { AgentItem } from './items/types';
 import { useVerifyAgentToolAuth, useGetAgentFiles } from '~/data-provider';
 import { useLocalize, useHasAccess, useHasMemoryAccess } from '~/hooks';
 import { useFileMapContext, useAgentPanelContext } from '~/Providers';
+import { useActionCatalog } from '~/data-provider/Actions/catalog';
+import { actionItem } from '~/components/CapabilityHub/Action';
 import { deriveSelectedItems } from './items/selectors';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { buildCatalog } from './items/catalog';
@@ -256,7 +258,7 @@ export function useAgentItems({
     [actions, agentId],
   );
 
-  const catalog = useToolCatalog({
+  const builtinCatalog = useToolCatalog({
     agentsConfig,
     regularTools,
     mcpServersMap,
@@ -264,6 +266,17 @@ export function useAgentItems({
     skillsPermission,
     agentActions,
   });
+  const canUseActions = useHasAccess({
+    permissionType: PermissionTypes.AGENTS,
+    permission: Permissions.USE,
+  });
+  const available = useActionCatalog(
+    canUseActions && (agentsConfig?.capabilities?.includes(AgentCapabilities.actions) ?? false),
+  );
+  const catalog = useMemo(
+    () => [...builtinCatalog, ...(available.data ?? []).map(actionItem)],
+    [builtinCatalog, available.data],
+  );
 
   const selected = useMemo(
     () =>

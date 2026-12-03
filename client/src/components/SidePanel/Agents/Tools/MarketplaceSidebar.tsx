@@ -1,6 +1,5 @@
-import { useState, useMemo } from 'react';
-import * as Ariakit from '@ariakit/react/menu';
-import { Button, DropdownPopup } from '@librechat/client';
+import { useId } from 'react';
+import { Button } from '@librechat/client';
 import { Permissions, PermissionTypes } from 'librechat-data-provider';
 import {
   LayoutGrid,
@@ -32,7 +31,8 @@ interface MarketplaceSidebarProps {
   kinds?: readonly AgentItemKind[];
   totalCount: number;
   canCreateAction?: boolean;
-  onCreateNew?: (kind: 'mcp' | 'action') => void;
+  showRestrictedMcpCreate?: boolean;
+  onCreateNew?: (kind: 'mcp' | 'action', trigger: HTMLButtonElement) => void;
   review?: { active: boolean; count?: number; onClick: () => void };
 }
 
@@ -134,33 +134,80 @@ function useMarketplaceNav({
   };
 }
 
-function useCreateItems({ onCreateNew, canCreateAction }: MarketplaceSidebarProps) {
+function useCreateItems({
+  onCreateNew,
+  canCreateAction,
+  showRestrictedMcpCreate,
+}: MarketplaceSidebarProps) {
   const localize = useLocalize();
+  const canUseMcp = useHasAccess({
+    permissionType: PermissionTypes.MCP_SERVERS,
+    permission: Permissions.USE,
+  });
   const hasMcpCreateAccess = useHasAccess({
     permissionType: PermissionTypes.MCP_SERVERS,
     permission: Permissions.CREATE,
   });
-  return useMemo(() => {
-    const items: Array<{ label: string; single: string; icon: ReactNode; onClick: () => void }> =
-      [];
-    if (hasMcpCreateAccess) {
-      items.push({
-        label: localize('com_ui_tools_kind_mcp'),
-        single: localize('com_ui_hub_new_mcp'),
-        icon: <Server className="size-4" aria-hidden="true" />,
-        onClick: () => onCreateNew?.('mcp'),
-      });
-    }
-    if (canCreateAction) {
-      items.push({
-        label: localize('com_ui_tools_kind_actions'),
-        single: localize('com_ui_tools_new_action'),
-        icon: <Workflow className="size-4" aria-hidden="true" />,
-        onClick: () => onCreateNew?.('action'),
-      });
-    }
-    return items;
-  }, [localize, onCreateNew, hasMcpCreateAccess, canCreateAction]);
+  if (!onCreateNew) return [];
+  const items: Array<{
+    kind: 'mcp' | 'action';
+    label: string;
+    onClick?: (trigger: HTMLButtonElement) => void;
+  }> = [];
+  if (canUseMcp && (hasMcpCreateAccess || showRestrictedMcpCreate)) {
+    items.push({
+      kind: 'mcp',
+      label: localize('com_ui_hub_new_mcp'),
+      onClick: hasMcpCreateAccess ? (trigger) => onCreateNew('mcp', trigger) : undefined,
+    });
+  }
+  if (canCreateAction) {
+    items.push({
+      kind: 'action',
+      label: localize('com_ui_tools_new_action'),
+      onClick: (trigger) => onCreateNew('action', trigger),
+    });
+  }
+  return items;
+}
+
+function CreateButtons({
+  items,
+  helpId,
+  mobile = false,
+}: {
+  items: ReturnType<typeof useCreateItems>;
+  helpId: string;
+  mobile?: boolean;
+}) {
+  return items.map(({ kind, label, onClick }) => {
+    const iconOnly = mobile && items.length === 1 && onClick != null;
+    return (
+      <div key={kind} className="grid shrink-0 gap-1">
+        <Button
+          type="button"
+          variant="outline"
+          size={iconOnly ? 'icon-theme' : 'sm'}
+          aria-label={label}
+          aria-describedby={onClick ? undefined : helpId}
+          disabled={!onClick}
+          onClick={(event) => onClick?.(event.currentTarget)}
+        >
+          <Plus className="size-4" aria-hidden="true" />
+          {!iconOnly && <span className="truncate">{label}</span>}
+        </Button>
+      </div>
+    );
+  });
+}
+
+function McpCreateHint({ id }: { id: string }) {
+  const localize = useLocalize();
+  return (
+    <p id={id} className="text-text-secondary text-xs">
+      {localize('com_ui_hub_mcp_create_requires_permission')}
+    </p>
+  );
 }
 
 function SidebarItem({ icon, label, active, onClick, count }: SidebarEntry) {
@@ -225,9 +272,9 @@ function useReviewEntry(review: MarketplaceSidebarProps['review']): SidebarEntry
 
 export default function MarketplaceSidebar(props: MarketplaceSidebarProps) {
   const localize = useLocalize();
-  const [createOpen, setCreateOpen] = useState(false);
   const { kindEntries, viewEntries } = useMarketplaceNav(props);
   const createItems = useCreateItems(props);
+  const createHelpId = useId();
   const review = useReviewEntry(props.review);
 
   return (
@@ -236,44 +283,11 @@ export default function MarketplaceSidebar(props: MarketplaceSidebarProps) {
         {localize('com_ui_tools_marketplace')}
       </h2>
 
-      {createItems.length === 1 && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="mt-1 mb-2 w-full justify-center gap-1.5"
-          onClick={createItems[0].onClick}
-        >
-          <Plus className="size-4" aria-hidden="true" />
-          <span className="truncate">{createItems[0].single}</span>
-        </Button>
-      )}
-      {createItems.length > 1 && (
-        <DropdownPopup
-          portal={true}
-          mountByState={true}
-          unmountOnHide={true}
-          isOpen={createOpen}
-          setIsOpen={setCreateOpen}
-          menuId="marketplace-create-new"
-          sameWidth
-          className="pointer-events-auto"
-          trigger={
-            <Ariakit.MenuButton
-              render={
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-1 mb-2 w-full justify-center gap-1.5"
-                >
-                  <Plus className="size-4" aria-hidden="true" />
-                  <span className="truncate">{localize('com_ui_tools_create_new')}</span>
-                </Button>
-              }
-            />
-          }
-          items={createItems}
-        />
+      {createItems.length > 0 && (
+        <div className="mt-1 mb-2 grid gap-1.5">
+          <CreateButtons items={createItems} helpId={createHelpId} />
+          {createItems.some((item) => !item.onClick) && <McpCreateHint id={createHelpId} />}
+        </div>
       )}
 
       {kindEntries.map((entry) => (
@@ -302,69 +316,39 @@ export default function MarketplaceSidebar(props: MarketplaceSidebarProps) {
  *  rendered under the search field when the rail is hidden. */
 export function MarketplaceFilterBar(props: MarketplaceSidebarProps) {
   const localize = useLocalize();
-  const [createOpen, setCreateOpen] = useState(false);
   const { kindEntries, viewEntries } = useMarketplaceNav(props);
   const createItems = useCreateItems(props);
+  const createHelpId = useId();
   const review = useReviewEntry(props.review);
 
   return (
     /* The scrollbar hides only where a finger can drag the row instead. A narrow
        desktop window is below md too, and there a wheel scrolls the page rather
        than this row, so the bar is the only way to reach the trailing views. */
-    <div
-      role="group"
-      className={cn(
-        'border-border-light touch:[scrollbar-width:none] touch:[&::-webkit-scrollbar]:hidden flex shrink-0 items-center gap-1.5 overflow-x-auto border-b px-4 pb-2.5',
-        review?.active && 'pt-2.5',
+    <>
+      <div
+        role="group"
+        className={cn(
+          'border-border-light touch:[scrollbar-width:none] touch:[&::-webkit-scrollbar]:hidden flex shrink-0 items-center gap-1.5 overflow-x-auto border-b px-4 pb-2.5',
+          review?.active && 'pt-2.5',
+        )}
+        aria-label={localize('com_ui_tools_marketplace')}
+      >
+        <CreateButtons items={createItems} helpId={createHelpId} mobile />
+        {kindEntries.map((entry) => (
+          <SidebarChip key={entry.id} {...entry} active={!review?.active && entry.active} />
+        ))}
+        <span className="bg-border-light h-4 w-px shrink-0" aria-hidden="true" />
+        {viewEntries.map((entry) => (
+          <SidebarChip key={entry.id} {...entry} active={!review?.active && entry.active} />
+        ))}
+        {review && <SidebarChip {...review} />}
+      </div>
+      {createItems.some((item) => !item.onClick) && (
+        <div className="px-4 pt-2">
+          <McpCreateHint id={createHelpId} />
+        </div>
       )}
-      aria-label={localize('com_ui_tools_marketplace')}
-    >
-      {createItems.length === 1 && (
-        <Button
-          type="button"
-          variant="outline"
-          size="bare"
-          className="touch:size-theme-control-touch h-8 w-8 shrink-0"
-          aria-label={createItems[0].single}
-          onClick={createItems[0].onClick}
-        >
-          <Plus className="size-4" aria-hidden="true" />
-        </Button>
-      )}
-      {createItems.length > 1 && (
-        <DropdownPopup
-          portal={true}
-          mountByState={true}
-          unmountOnHide={true}
-          isOpen={createOpen}
-          setIsOpen={setCreateOpen}
-          menuId="marketplace-create-new-mobile"
-          className="pointer-events-auto"
-          trigger={
-            <Ariakit.MenuButton
-              render={
-                <Button
-                  variant="outline"
-                  size="bare"
-                  className="touch:size-theme-control-touch h-8 w-8 shrink-0"
-                  aria-label={localize('com_ui_tools_create_new')}
-                >
-                  <Plus className="size-4" aria-hidden="true" />
-                </Button>
-              }
-            />
-          }
-          items={createItems}
-        />
-      )}
-      {kindEntries.map((entry) => (
-        <SidebarChip key={entry.id} {...entry} active={!review?.active && entry.active} />
-      ))}
-      <span className="bg-border-light h-4 w-px shrink-0" aria-hidden="true" />
-      {viewEntries.map((entry) => (
-        <SidebarChip key={entry.id} {...entry} active={!review?.active && entry.active} />
-      ))}
-      {review && <SidebarChip {...review} />}
-    </div>
+    </>
   );
 }

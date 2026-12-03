@@ -1,16 +1,25 @@
 import React, { memo, useMemo, useState, useCallback } from 'react';
+import { useSetAtom } from 'jotai';
 import * as Ariakit from '@ariakit/react';
+import { setCatalogActionTools } from 'librechat-data-provider';
 import { ComposerChip as Chip } from '@librechat/chat/components';
 import { Mic, Plus, Check, Square, ChevronDown } from 'lucide-react';
 import { IconButton, TooltipAnchor, SendIcon } from '@librechat/client';
 import { useElementSize, useElementSizeSelect } from '@librechat/chat/react';
-import type { TConversation, EModelEndpoint, EndpointFileConfig } from 'librechat-data-provider';
+import type {
+  CatalogActionSummary,
+  TConversation,
+  EModelEndpoint,
+  EndpointFileConfig,
+} from 'librechat-data-provider';
 import type { PaletteEntry, PaletteMode } from '~/hooks/Input/usePaletteEntries';
 import type { Dictation } from '~/hooks/Input/useDictation';
 import type { ExtendedFile, FileSetter } from '~/common';
+import { ActionKeyDialog } from '~/components/CapabilityHub/Action';
 import usePaletteEntries from '~/hooks/Input/usePaletteEntries';
 import MCPConfigDialog from '~/components/MCP/MCPConfigDialog';
 import useToolFavorites from '~/hooks/Input/useToolFavorites';
+import { actionToolsByConversation } from './actionSelection';
 import useChipPacking from '~/hooks/Input/useChipPacking';
 import { useBadgeRowContext } from '~/Providers';
 import TokenUsage from '../TokenUsage';
@@ -245,6 +254,11 @@ function Bar({
      it keeps the pages cached rather than refetching per open. */
   const [catalogWanted, setCatalogWanted] = useState(false);
   const [catalogOpenRevision, setCatalogOpenRevision] = useState(0);
+  const [keyDialog, setKeyDialog] = useState<{ action: CatalogActionSummary; select: boolean }>();
+  const setActionTools = useSetAtom(actionToolsByConversation(conversationId));
+  const openActionKey = useCallback((action: CatalogActionSummary, select: boolean) => {
+    setKeyDialog({ action, select });
+  }, []);
   const onPaletteOpen = useCallback(() => {
     setCatalogWanted(true);
     setCatalogOpenRevision((revision) => revision + 1);
@@ -258,6 +272,7 @@ function Bar({
     catalogEnabled: catalogWanted,
     catalogOpenRevision,
     favoriteKeys: favorites.keys,
+    onActionKey: openActionKey,
   });
 
   /* Servers with required variables open this before they can be selected; it
@@ -535,6 +550,23 @@ function Bar({
           {...mcpConfigProps}
           conversationId={conversationId}
           storageContextKey={context?.storageContextKey}
+        />
+      )}
+      {keyDialog && (
+        <ActionKeyDialog
+          action={keyDialog.action}
+          onClose={() => setKeyDialog(undefined)}
+          onRemove={() => {
+            setActionTools((tools) => setCatalogActionTools(tools, keyDialog.action.id));
+            setKeyDialog(undefined);
+          }}
+          onSave={() => {
+            if (keyDialog.select) {
+              const { id, operations } = keyDialog.action;
+              setActionTools((tools) => setCatalogActionTools(tools, id, operations));
+            }
+            setKeyDialog(undefined);
+          }}
         />
       )}
     </div>

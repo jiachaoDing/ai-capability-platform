@@ -481,6 +481,14 @@ export const mcpPublication = (source: string, application?: string) =>
 export const mcpReview = (application?: string) =>
   `${mcpPublications()}/review${application ? `/${encodeURIComponent(application)}` : ''}`;
 
+export const actionCatalog = (id?: string) =>
+  `${BASE_URL}/api/actions/catalog${id ? `/${encodeURIComponent(id)}` : ''}`;
+export const actionCatalogReviews = (id?: string, request?: string) =>
+  `${actionCatalog()}/review${id && request ? `/${encodeURIComponent(id)}/${encodeURIComponent(request)}` : ''}`;
+export const actionCatalogPublication = (id: string, request?: string) =>
+  `${actionCatalog(id)}/publication${request ? `/${encodeURIComponent(request)}` : ''}`;
+export const actionCatalogKey = (id: string) => `${actionCatalog(id)}/key`;
+
 export const revertAgentVersion = (agent_id: string) => `${agents({ path: `${agent_id}/revert` })}`;
 
 export const files = () => `${BASE_URL}/api/files`;

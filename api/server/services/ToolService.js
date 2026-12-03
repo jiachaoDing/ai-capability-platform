@@ -14,6 +14,7 @@ const {
   createAuthIdentityContext,
   selectMCPUpstreamTokenProvider,
   loadToolDefinitions,
+  loadCatalogActionSets,
   orderMCPServerNames,
   createMCPToolApprovalMetadata,
   GenerationJobManager,
@@ -93,6 +94,8 @@ const {
   EModelEndpoint,
   EToolResources,
   isActionTool,
+  catalogActionId,
+  catalogActionTool,
   actionDelimiter,
   ImageVisionTool,
   PermissionTypes,
@@ -137,13 +140,14 @@ const { createOpenIDSessionTokenProvider } = require('~/server/services/OpenIDSe
 const { getMCPRequestContext } = require('~/server/services/MCPRequestContext');
 const { recordUsage } = require('~/server/services/Threads');
 const { loadTools } = require('~/app/clients/tools/util');
+const models = require('~/models');
 const {
   findPluginAuthsByKeys,
   getRoleByName,
   setConvoLaneGit,
   getConvoLaneContext,
   reserveConvoLaneGitSeq,
-} = require('~/models');
+} = models;
 const { getFlowStateManager, getMCPServersRegistry } = require('~/config');
 const { getLogStores } = require('~/cache');
 
@@ -267,11 +271,17 @@ const prepareStoredActionsForUse = async ({ actions, filters, decrypt }) => {
  * or create generic tool instances. The caller reuses the returned snapshot
  * for the rest of the request, avoiding a second read and TOCTOU drift.
  */
-const prepareActionSnapshotForTools = async ({ agentId, toolNames, filters, decrypt }) => {
+const prepareActionSnapshotForTools = async ({ req, agentId, toolNames, filters, decrypt }) => {
   if (!toolNames.some((toolName) => isActionTool(toolName))) {
     return null;
   }
-  const storedActions = (await loadActionSets({ agentId })) ?? [];
+  const [legacy, catalog] = await Promise.all([
+    toolNames.some((name) => isActionTool(name) && !catalogActionId(name))
+      ? loadActionSets({ agentId })
+      : [],
+    toolNames.some(catalogActionId) ? loadCatalogActionSets(req, toolNames, models) : [],
+  ]);
+  const storedActions = [...(legacy ?? []), ...catalog];
   if (storedActions.length === 0) {
     return { storedActions, actionSets: [] };
   }
@@ -321,6 +331,10 @@ const registerActionTools = ({
 
   for (const sig of functionSignatures) {
     const entry = makeEntry(sig);
+    if (entry.action.catalogAction) {
+      setKey(catalogActionTool(entry.action.action_id, sig.name), entry);
+      continue;
+    }
     // Use `sig.name` verbatim: `openapiToFunction` keeps hyphens in
     // generated operationIds, so `get_foo---bar` and `get_foo_bar` are
     // distinct operations on the same spec. `normalizeActionToolName`
@@ -962,6 +976,7 @@ async function loadToolDefinitionsWrapper({
     tools: filteredTools,
   });
   const preparedActionSnapshot = await prepareActionSnapshotForTools({
+    req,
     agentId: agent.id,
     toolNames: filteredTools,
     filters: req.config?.filters,
@@ -1305,8 +1320,12 @@ async function loadToolDefinitionsWrapper({
       const { functionSignatures } = openapiToFunction(validationResult.spec, true);
 
       for (const sig of functionSignatures) {
-        const toolName = `${sig.name}${actionDelimiter}${normalizedDomain}`;
-        const legacyToolName = `${sig.name}${actionDelimiter}${legacyNormalized}`;
+        const toolName = action.catalogAction
+          ? catalogActionTool(action.action_id, sig.name)
+          : `${sig.name}${actionDelimiter}${normalizedDomain}`;
+        const legacyToolName = action.catalogAction
+          ? toolName
+          : `${sig.name}${actionDelimiter}${legacyNormalized}`;
         const matchesCurrentName = normalizedToolNames.has(toolName);
         const matchesLegacyName = normalizedToolNames.has(legacyToolName);
         if (!matchesCurrentName && !matchesLegacyName) {
@@ -1752,6 +1771,7 @@ async function loadAgentTools({
     tools: _agentTools,
   });
   const preparedActionSnapshot = await prepareActionSnapshotForTools({
+    req,
     agentId: agent.id,
     toolNames: _agentTools,
     filters: req.config?.filters,
@@ -2266,6 +2286,7 @@ async function loadToolsForExecution({
   const preparedActionSnapshot =
     agent && actionsEnabled
       ? await prepareActionSnapshotForTools({
+          req,
           agentId: agent.id,
           toolNames: preflightActionToolNames,
           filters: req.config?.filters,

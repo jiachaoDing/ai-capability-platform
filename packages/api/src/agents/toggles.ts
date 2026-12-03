@@ -15,6 +15,7 @@
 
 import {
   Tools,
+  catalogActionId,
   SPEC_TOOL_TOGGLES,
   resolveSpecToolFlag,
   resolveSpecMcpServers,
@@ -39,7 +40,7 @@ const TOOL_NAMES: Record<string, string> = {
 
 export type EphemeralToolSource = Pick<
   TEphemeralAgent,
-  'web_search' | 'file_search' | 'execute_code' | 'memory' | 'ask_user_question'
+  'web_search' | 'file_search' | 'execute_code' | 'memory' | 'ask_user_question' | 'actionTools'
 >;
 
 export type SpecToolSource = Pick<
@@ -58,6 +59,11 @@ export function resolveEphemeralTools(
   modelSpec: SpecToolSource | null | undefined,
 ): string[] {
   const tools: string[] = [];
+  if (Array.isArray(ephemeralAgent?.actionTools)) {
+    for (const tool of ephemeralAgent.actionTools) {
+      if (typeof tool === 'string' && tool.length <= 64 && catalogActionId(tool)) tools.push(tool);
+    }
+  }
   for (const [toggleKey, specKey] of SPEC_TOOL_TOGGLES) {
     if (resolveSpecToolFlag(ephemeralAgent?.[toggleKey], modelSpec?.[specKey])) {
       tools.push(TOOL_NAMES[toggleKey]);

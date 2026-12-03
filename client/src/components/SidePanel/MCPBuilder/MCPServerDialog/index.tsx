@@ -218,7 +218,12 @@ export default function MCPServerDialog({
           }
           showCloseButton={false}
           showCancelButton={false}
-          className="w-11/12 md:max-w-3xl"
+          className={
+            isEditMode
+              ? 'w-11/12 md:max-w-3xl'
+              : 'h-[min(46rem,90dvh)] w-11/12 grid-rows-[auto_minmax(0,1fr)_auto] md:max-w-3xl'
+          }
+          mainClassName={isEditMode ? undefined : 'overflow-y-auto'}
           main={<MCPServerForm formHook={formHook} />}
           footerClassName="sm:justify-between"
           leftButtons={

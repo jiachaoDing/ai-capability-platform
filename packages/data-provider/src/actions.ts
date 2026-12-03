@@ -5,6 +5,7 @@ import type { OpenAPIV3 } from 'openapi-types';
 import type { ActionMetadata, ActionMetadataRuntime } from './types/agents';
 import type { FunctionTool, Schema, Reference } from './types/tools';
 import { AuthTypeEnum, AuthorizationTypeEnum } from './types/agents';
+import { isReservedActionHeader } from './actionCatalog';
 import { Tools } from './types/tools';
 
 export type ParametersSchema = {
@@ -298,12 +299,25 @@ class RequestExecutor {
   async execute(options?: {
     httpAgent?: unknown;
     httpsAgent?: unknown;
+    /** Keep catalog requests under the approved API base URL. */
+    catalogBaseUrl?: string;
     /** Milliseconds before the request is abandoned; unset waits indefinitely. */
     timeout?: number;
     /** Aborts the request, for example when the run that called the action is stopped. */
     signal?: AbortSignal;
   }) {
     const url = createURL(this.config.domain, this.path);
+    if (options?.catalogBaseUrl) {
+      const target = new URL(url);
+      const approved = new URL(options.catalogBaseUrl);
+      const prefix = approved.pathname.replace(/\/$/, '');
+      if (
+        target.origin !== approved.origin ||
+        (target.pathname !== prefix && !target.pathname.startsWith(`${prefix}/`))
+      ) {
+        throw new Error('Action request is outside the approved base URL');
+      }
+    }
     const headers: Record<string, string> = {
       ...this.authHeaders,
       ...(this.config.contentType ? { 'Content-Type': this.config.contentType } : {}),
@@ -325,6 +339,7 @@ class RequestExecutor {
      */
     const axios = _axios.create({
       maxRedirects: 0,
+      ...(options?.catalogBaseUrl && { proxy: false }),
       validateStatus: (status) => status >= 200 && status < 400,
       ...(options?.httpAgent != null ? { httpAgent: options.httpAgent } : {}),
       ...(options?.httpsAgent != null ? { httpsAgent: options.httpsAgent } : {}),
@@ -345,7 +360,15 @@ class RequestExecutor {
         const val = this.params[key];
         if (loc === 'query') {
           queryParams[key] = val;
-        } else if (loc === 'header') {
+        } else if (
+          loc === 'header' &&
+          (!options?.catalogBaseUrl ||
+            (!isReservedActionHeader(key) &&
+              key.toLowerCase() !== 'authorization' &&
+              !Object.keys(this.authHeaders).some(
+                (header) => header.toLowerCase() === key.toLowerCase(),
+              )))
+        ) {
           headers[key] = String(val);
         } else if (loc === 'body') {
           bodyParams[key] = val;
@@ -883,8 +906,7 @@ export function validateAndParseOpenAPISpec(specString: string): ValidationResul
       spec: parsedSpec,
       serverUrl: parsedSpec.servers[0].url,
     };
-  } catch (error) {
-    console.error(error);
+  } catch {
     return { status: false, message: 'Error parsing OpenAPI spec.' };
   }
 }

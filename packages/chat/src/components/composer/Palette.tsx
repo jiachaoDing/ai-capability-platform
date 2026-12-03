@@ -108,6 +108,7 @@ const SECTION_LABEL: Record<PaletteSection, string> = {
   tool: 'com_ui_composer_tools',
   skill: 'com_ui_skills',
   mcp: 'com_ui_composer_mcp',
+  action: 'com_ui_tools_kind_actions',
 };
 
 type PaletteRow =
@@ -442,7 +443,12 @@ function Palette({
       return NO_ROWS;
     }
     const favoriteMatches: PaletteEntryView[] = [];
-    const buckets: Record<PaletteSection, PaletteEntryView[]> = { tool: [], skill: [], mcp: [] };
+    const buckets: Record<PaletteSection, PaletteEntryView[]> = {
+      tool: [],
+      skill: [],
+      mcp: [],
+      action: [],
+    };
 
     for (const entry of entries) {
       if (query !== '' && scoreEntry(entry.label, entry.description, query) < 0) {
@@ -462,6 +468,7 @@ function Palette({
       buckets.tool.sort(byRank);
       buckets.skill.sort(byRank);
       buckets.mcp.sort(byRank);
+      buckets.action.sort(byRank);
     }
 
     const next: PaletteRow[] = [];
@@ -530,6 +537,7 @@ function Palette({
     pushSection('tool');
     pushSection('skill');
     pushSection('mcp');
+    pushSection('action');
 
     if (canAttach && recentFiles.length > 0) {
       const filesCatalog = catalogs.includes('files');

@@ -38,7 +38,7 @@ interface Props {
   kinds?: readonly AgentItemKind[];
   selectedIds?: Set<string>;
   onSelect?: (item: AgentItem, openDetail: (item: AgentItem) => void) => void;
-  createAction?: () => AgentItem | undefined;
+  onCreateAction?: (trigger: HTMLButtonElement) => void;
   dialog?: boolean;
   loading?: boolean;
   retry?: () => void;
@@ -60,7 +60,7 @@ export default function Marketplace({
   kinds,
   selectedIds,
   onSelect,
-  createAction,
+  onCreateAction,
   dialog,
   loading,
   retry,
@@ -101,15 +101,12 @@ export default function Marketplace({
     [onSelect, openDetail],
   );
 
-  const handleCreateNew = (kind: 'mcp' | 'action') => {
+  const handleCreateNew = (kind: 'mcp' | 'action', trigger: HTMLButtonElement) => {
     if (kind === 'mcp') {
       setAddMcpOpen(true);
       return;
     }
-    const item = createAction?.();
-    if (item) {
-      openDetail(item);
-    }
+    onCreateAction?.(trigger);
   };
 
   const items = useMemo(
@@ -157,7 +154,8 @@ export default function Marketplace({
     kinds,
     totalCount: items.length,
     onCreateNew: handleCreateNew,
-    canCreateAction: createAction != null,
+    canCreateAction: onCreateAction != null,
+    showRestrictedMcpCreate: !dialog,
     review: review && {
       active: reviewing,
       count: review.count,

@@ -816,11 +816,6 @@
       "count": 3
     }
   },
-  "client/src/components/SidePanel/Agents/Tools/MarketplaceSidebar.tsx": {
-    "shadcn/no-restyle": {
-      "count": 2
-    }
-  },
   "client/src/components/SidePanel/Agents/Tools/SkillsDialog.tsx": {
     "shadcn/no-restyle": {
       "count": 4
@@ -889,6 +884,14 @@
   "client/src/components/SidePanel/MCPBuilder/MCPServerCard.tsx": {
     "shadcn/no-restyle": {
       "count": 1
+    }
+  },
+  "client/src/components/SidePanel/MCPBuilder/MCPServerDialog/MCPServerForm.tsx": {
+    "shadcn/no-restyle": {
+      "count": 12
+    },
+    "shadcn/require-static-classes": {
+      "count": 4
     }
   },
   "client/src/components/SidePanel/MCPBuilder/MCPServerDialog/index.tsx": {
@@ -1101,6 +1104,11 @@
   "client/src/components/ui/LocalizedDateRangePicker.tsx": {
     "shadcn/no-restyle": {
       "count": 1
+    }
+  },
+  "client/src/routes/Review.tsx": {
+    "shadcn/no-restyle": {
+      "count": 7
     }
   },
   "client/src/routes/Root.tsx": {

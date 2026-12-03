@@ -69,7 +69,7 @@ export default function Card({
   search?: string;
 }) {
   const localize = useLocalize();
-  const href = `/capability-hub/mcp/${encodeURIComponent(item.id)}`;
+  const href = `/capability-hub/${item.kind === 'action' ? 'action' : 'mcp'}/${encodeURIComponent(item.id)}`;
   const state = status ? publication[status] : undefined;
   return (
     <CardFrame
@@ -83,7 +83,7 @@ export default function Card({
       description={item.description}
       name={item.name}
       favorite={favorite}
-      toggle={toggle}
+      toggle={item.kind === 'action' ? undefined : toggle}
       footer={state && <Pill tone={state.tone}>{localize(state.label)}</Pill>}
     />
   );
@@ -110,7 +110,7 @@ export function CardFrame({
   description: string;
   name: string;
   favorite: boolean;
-  toggle: () => void;
+  toggle?: () => void;
   footer?: ReactNode;
   pin?: boolean;
   disabled?: boolean;
@@ -124,15 +124,23 @@ export function CardFrame({
           <h2 className="text-text-primary truncate text-sm font-semibold">{title}</h2>
           <p className="text-text-secondary truncate text-xs">{subtitle}</p>
         </div>
-        <div
-          className={cn(
-            'relative z-10 -me-1.5 -mt-1',
-            !favorite &&
-              'no-touch:opacity-0 group-focus-within:opacity-100 group-hover:opacity-100',
-          )}
-        >
-          <Favorite name={name} favorite={favorite} toggle={toggle} pin={pin} disabled={disabled} />
-        </div>
+        {toggle && (
+          <div
+            className={cn(
+              'relative z-10 -me-1.5 -mt-1',
+              !favorite &&
+                'no-touch:opacity-0 group-focus-within:opacity-100 group-hover:opacity-100',
+            )}
+          >
+            <Favorite
+              name={name}
+              favorite={favorite}
+              toggle={toggle}
+              pin={pin}
+              disabled={disabled}
+            />
+          </div>
+        )}
       </div>
       <p
         className={cn(

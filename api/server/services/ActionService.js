@@ -16,6 +16,7 @@ const {
   createSSRFSafeAgents,
   encryptSensitiveValue,
   decryptSensitiveValue,
+  redactCatalogActionOutput,
   validateActionOAuthMetadata,
   assertActionSignInAttended,
 } = require('@librechat/api');
@@ -203,7 +204,9 @@ async function createActionTool({
   allowedAddresses,
   timeoutMs,
 }) {
-  const ssrfAgents = useSSRFProtection ? createSSRFSafeAgents(allowedAddresses) : undefined;
+  const catalogBaseUrl = action.catalogAction ? action.metadata.domain : undefined;
+  const ssrfAgents =
+    useSSRFProtection || catalogBaseUrl ? createSSRFSafeAgents(allowedAddresses) : undefined;
   /** @type {(toolInput: Object | string, config: GraphRunnableConfig) => Promise<unknown>} */
   const _call = async (toolInput, config) => {
     try {
@@ -426,14 +429,17 @@ async function createActionTool({
 
       const response = await preparedExecutor.execute({
         ...ssrfAgents,
+        ...(catalogBaseUrl && { catalogBaseUrl }),
         timeout: timeoutMs,
         signal: config?.signal,
       });
 
-      if (typeof response.data === 'object') {
-        return JSON.stringify(response.data);
+      const output =
+        typeof response.data === 'object' ? JSON.stringify(response.data) : response.data;
+      if (catalogBaseUrl && metadata.api_key && output != null) {
+        return redactCatalogActionOutput(String(output), metadata.api_key);
       }
-      return response.data;
+      return output;
     } catch (error) {
       /** Surface the cancellation as a cancellation: `logAxiosError` would log it
        *  at error level and return its text as the tool's result, presenting a
@@ -443,6 +449,10 @@ async function createActionTool({
         throw error;
       }
       const message = `API call to ${action.metadata.domain} failed:`;
+      if (catalogBaseUrl) {
+        logger.warn('[Action catalog] Upstream call failed', getSafeErrorMetadata(error));
+        return 'Action request failed.';
+      }
       return logAxiosError({ message, error });
     }
   };

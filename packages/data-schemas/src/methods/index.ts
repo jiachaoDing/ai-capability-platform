@@ -136,6 +136,13 @@ import {
 import { createShareMethods, type ShareMethods } from './share';
 /* Tier 1 — Simple CRUD */
 import { createActionMethods, type ActionMethods } from './action';
+import { createActionCatalogMethods } from './actionCatalog';
+import type { ActionCatalogMethods } from './actionCatalog';
+export type {
+  ActionCatalogMethods,
+  ActionCatalogRecord,
+  ActionCatalogVersion,
+} from './actionCatalog';
 import { createAssistantMethods, type AssistantMethods } from './assistant';
 import { createBannerMethods, type BannerMethods } from './banner';
 import { createToolCallMethods, type ToolCallMethods } from './toolCall';
@@ -353,6 +360,7 @@ export type AllMethods = PermissionPrincipalStorage &
   AccessRoleMethods &
   PluginAuthMethods &
   ActionMethods &
+  ActionCatalogMethods &
   AssistantMethods &
   BannerMethods &
   ToolCallMethods &
@@ -616,6 +624,7 @@ export function createMethods(
     ...createPluginAuthMethods(mongoose),
     /* Tier 1 */
     ...actionMethods,
+    ...createActionCatalogMethods(mongoose),
     ...createAssistantMethods(mongoose),
     ...createBannerMethods(mongoose),
     ...createToolCallMethods(mongoose),

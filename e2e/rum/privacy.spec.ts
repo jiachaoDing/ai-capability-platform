@@ -140,6 +140,20 @@ for (const mode of ['proxy', 'direct'] as const) {
           credential: true,
         },
         {
+          path: '/api/actions/catalog',
+          method: 'POST',
+          requestBody: JSON.stringify({ auth: 'author', key: secret }),
+          responseBody: JSON.stringify({ key: secret }),
+          credential: true,
+        },
+        {
+          path: '/api/actions/catalog/p012345678901234567890123/key',
+          method: 'PUT',
+          requestBody: JSON.stringify({ key: secret, version: 1 }),
+          responseBody: JSON.stringify({ key: secret }),
+          credential: true,
+        },
+        {
           path: '/api/admin/config/user/test-user',
           method: 'PUT',
           requestBody: JSON.stringify({

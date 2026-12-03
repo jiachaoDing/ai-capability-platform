@@ -16,7 +16,7 @@ import { isUnifiedUploadMode } from '~/utils';
 import Catalog from './Catalog';
 
 /** The sections `Catalog` lists in full behind their "Show all" button. */
-const CATALOGS: readonly PaletteCatalogSection[] = ['skill', 'mcp', 'files'];
+const CATALOGS: readonly PaletteCatalogSection[] = ['skill', 'mcp', 'action', 'files'];
 
 /**
  * Favorites, upload destinations, recent files and the dialogs the palette hands off to.

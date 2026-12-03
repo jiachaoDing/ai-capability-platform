@@ -52,6 +52,8 @@ jest.mock('~/data-provider', () => ({
   },
 }));
 
+jest.mock('~/data-provider/Actions/catalog', () => ({ useActionCatalog: () => ({ data: [] }) }));
+
 const toggle = (state: unknown, isPinned = false): ToggleFixture => ({
   toggleState: state,
   isPinned,

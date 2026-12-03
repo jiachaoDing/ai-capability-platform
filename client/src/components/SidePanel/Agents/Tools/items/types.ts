@@ -1,4 +1,5 @@
 import type { TPlugin, TSkillSummary, Action, AgentCapabilities } from 'librechat-data-provider';
+import type { CatalogActionSummary } from 'librechat-data-provider';
 import type { MCPServerInfo } from '~/common';
 
 export type AgentItemKind = 'builtin' | 'tool' | 'mcp' | 'skill' | 'action';
@@ -71,12 +72,9 @@ export interface SkillItem extends ItemBase {
 
 export interface ActionItem extends ItemBase {
   kind: 'action';
-  /**
-   * The persisted action. Absent for the marketplace "create new action" flow,
-   * which is discriminated by a sentinel `id` (see `NEW_ACTION_ID`); the editor
-   * never reads `action` in that mode.
-   */
+  /** An Action configured directly on this Agent. */
   action?: Action;
+  catalogAction?: CatalogActionSummary;
   endpointCount: number;
 }
 
@@ -96,10 +94,3 @@ export type ItemFilter = {
   category?: string | 'all';
   view?: 'marketplace' | 'favorites' | 'mine';
 };
-
-/**
- * Sentinel `ActionItem.id` marking the ItemDialog as a create-new-action flow:
- * the marketplace opens the dialog with this id and no `action`, and
- * `ActionSection` renders an empty editor for it.
- */
-export const NEW_ACTION_ID = '__new_action__';

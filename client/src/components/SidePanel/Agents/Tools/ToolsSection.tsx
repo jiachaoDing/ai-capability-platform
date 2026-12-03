@@ -9,6 +9,7 @@ import {
   AgentCapabilities,
   resolveAgentSkillsScope,
   removeCodeExecutionCaller,
+  setCatalogActionTools,
 } from 'librechat-data-provider';
 import type { TPlugin } from 'librechat-data-provider';
 import type { CapabilityFileCounts } from './items/capabilities';
@@ -119,6 +120,12 @@ export default function ToolsSection({ agentId }: Props) {
 
   const handleQuickRemove = useCallback(
     (item: AgentItem) => {
+      if (item.kind === 'action' && item.catalogAction) {
+        setValue('tools', setCatalogActionTools((getValues('tools') ?? []) as string[], item.id), {
+          shouldDirty: true,
+        });
+        return;
+      }
       if (opensFileManagerOnRemove(item)) {
         setDialogItem(item);
         return;

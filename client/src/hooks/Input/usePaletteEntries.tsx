@@ -24,9 +24,15 @@ import {
   isEphemeralAgentId,
   defaultAgentCapabilities,
   resolveAgentSkillsScope,
+  catalogActionId,
+  setCatalogActionTools,
 } from 'librechat-data-provider';
-import type { TSkillSummary, TToolFavoriteType } from 'librechat-data-provider';
-import type { PaletteEntryView } from '@librechat/chat/react';
+import type {
+  CatalogActionSummary,
+  TSkillSummary,
+  TToolFavoriteType,
+} from 'librechat-data-provider';
+import type { PaletteEntryView, PaletteSection } from '@librechat/chat/react';
 import {
   useHasAccess,
   useAuthContext,
@@ -34,15 +40,15 @@ import {
   useAgentCapabilities,
   useSkillActiveState,
 } from '~/hooks';
+import { actionToolsByConversation } from '~/components/Chat/Input/Composer/actionSelection';
 import { getStatusColor, getMCPStatusLabelKey } from '~/components/MCP/mcpServerUtils';
 import { filterSkillsForPopover } from '~/components/Chat/Input/SkillsCommand';
 import { useAgentsMapContext, useBadgeRowContext } from '~/Providers';
+import { useActionCatalog } from '~/data-provider/Actions/catalog';
 import { useSkillsInfiniteQuery } from '~/data-provider';
 import { ephemeralAgentByConvoId } from '~/store';
 import { favoriteKey } from './useToolFavorites';
 import useLocalize from '~/hooks/useLocalize';
-
-export type PaletteSection = 'tool' | 'skill' | 'mcp';
 
 /**
  * One selectable row in the composer palette. Tools, skills and MCP servers are
@@ -62,7 +68,7 @@ export interface PaletteMode {
 
 export interface PaletteEntry {
   key: string;
-  itemType: TToolFavoriteType;
+  itemType: TToolFavoriteType | 'action';
   itemId: string;
   label: string;
   description?: string;
@@ -81,6 +87,7 @@ export interface PaletteEntry {
   modes?: PaletteMode[];
   /** The catalog record behind a skill row, for the "Show all" dialog's card. */
   skill?: TSkillSummary;
+  action?: CatalogActionSummary;
   /** A server's own branding, for the "Show all" dialog's card. */
   iconUrl?: string;
   /** Authored (skill) or owned (MCP server) by the signed-in user, for the
@@ -151,6 +158,7 @@ export default function usePaletteEntries({
   catalogEnabled = true,
   catalogOpenRevision = 0,
   favoriteKeys,
+  onActionKey,
 }: {
   conversationId: string;
   agentId?: string | null;
@@ -168,6 +176,7 @@ export default function usePaletteEntries({
   /** Favorited `${itemType}:${itemId}` keys, so a name shared by several skill
    *  records is represented by the one the user starred. */
   favoriteKeys?: ReadonlySet<string>;
+  onActionKey?: (action: CatalogActionSummary, select: boolean) => void;
 }): PaletteEntry[] {
   const localize = useLocalize();
   const context = useBadgeRowContext();
@@ -177,6 +186,7 @@ export default function usePaletteEntries({
   const [pendingManualSkills, setPendingManualSkills] = useAtom(
     pendingManualSkillsByConvoId(conversationId),
   );
+  const [actionTools, setActionTools] = useAtom(actionToolsByConversation(conversationId));
 
   const {
     codeEnabled,
@@ -185,6 +195,7 @@ export default function usePaletteEntries({
     artifactsEnabled,
     fileSearchEnabled,
     skillsEnabled,
+    actionsEnabled,
   } = useAgentCapabilities(context?.agentsConfig?.capabilities ?? defaultAgentCapabilities);
 
   const canUseWebSearch = useHasAccess({
@@ -203,6 +214,15 @@ export default function usePaletteEntries({
     permissionType: PermissionTypes.MCP_SERVERS,
     permission: Permissions.USE,
   });
+  const canUseActions = useHasAccess({
+    permissionType: PermissionTypes.AGENTS,
+    permission: Permissions.USE,
+  });
+  const showActions =
+    toolsEnabled && actionsEnabled && canUseActions && (!agentId || isEphemeralAgentId(agentId));
+  const { data: actions } = useActionCatalog(
+    showActions && (catalogEnabled || actionTools.length > 0),
+  );
   const canUseSkills = useHasAccess({
     permissionType: PermissionTypes.SKILLS,
     permission: Permissions.USE,
@@ -602,6 +622,48 @@ export default function usePaletteEntries({
       }
     }
 
+    if (showActions) {
+      const active = new Set(actionTools.map(catalogActionId));
+      for (const action of actions ?? []) {
+        const selected = active.has(action.id);
+        entries.push({
+          key: `action:${action.id}`,
+          itemType: 'action',
+          itemId: action.id,
+          label: action.name,
+          description: action.description,
+          section: 'action',
+          icon: <SquareChevronRight className="icon-md" aria-hidden="true" />,
+          active: selected,
+          pinned: false,
+          favoritable: false,
+          action,
+          ownedByUser: action.private,
+          onSelect: () => {
+            if (!selected && !action.configured) {
+              onActionKey?.(action, true);
+              return;
+            }
+            setActionTools((current) =>
+              setCatalogActionTools(current, action.id, selected ? undefined : action.operations),
+            );
+          },
+          modes:
+            action.auth === 'user'
+              ? [
+                  {
+                    id: 'configure',
+                    label: localize('com_ui_configure'),
+                    active: false,
+                    icon: <Settings className="icon-sm" aria-hidden="true" />,
+                    onSelect: () => onActionKey?.(action, false),
+                  },
+                ]
+              : undefined,
+        });
+      }
+    }
+
     return entries;
   }, [
     context,
@@ -626,5 +688,10 @@ export default function usePaletteEntries({
     canUseFileSearch,
     fileSearchEnabled,
     user?.id,
+    actions,
+    actionTools,
+    onActionKey,
+    setActionTools,
+    showActions,
   ]);
 }
